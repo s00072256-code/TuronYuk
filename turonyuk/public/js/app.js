@@ -194,7 +194,9 @@ async function drawRoute(map, a, b, layer) {
 }
 
 /* ===================== MOBIL ILOVA (PWA) ===================== */
-const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+// Android ilovasi (TuronYuk APK) ichida ochilganmi
+const IN_APP = /TuronYukApp/.test(navigator.userAgent);
+const isStandalone = () => IN_APP || window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; updateInstallUi(); });
@@ -265,8 +267,15 @@ async function autoLocate(force) {
   if (!force) {
     let last = 0; try { last = +localStorage.getItem('ty_loc_ts') || 0; } catch (e) { /* */ }
     if (Date.now() - last < 10 * 60 * 1000) return null; // 10 daqiqada bir martadan ko'p emas
-    if (!navigator.permissions) return null;
-    try { const st = await navigator.permissions.query({ name: 'geolocation' }); if (st.state !== 'granted') return null; } catch (e) { return null; }
+    try { localStorage.setItem('ty_loc_ts', String(Date.now())); } catch (e) { /* */ }
+    try { // avtomatik yangilash yoqilgan moshina bo'lmasa, GPS'ni bezovta qilmaymiz
+      const mine = await api('/trucks?mine=1&limit=100');
+      if (!mine.items.some((t) => t.auto_location && t.status !== 'blocked')) return null;
+    } catch (e) { return null; }
+    if (!IN_APP) {
+      if (!navigator.permissions) return null;
+      try { const st = await navigator.permissions.query({ name: 'geolocation' }); if (st.state !== 'granted') return null; } catch (e) { return null; }
+    }
   }
   return new Promise((resolve) => navigator.geolocation.getCurrentPosition(async (p) => {
     try { localStorage.setItem('ty_loc_ts', String(Date.now())); } catch (e) { /* */ }
@@ -1184,7 +1193,7 @@ async function pageOffers(params) {
     <div id="ol" class="grid" style="gap:12px">${skeletons(2)}</div>
   </div>`;
   pushEnabled().then((on) => {
-    if (on || !$('#push-nudge')) return;
+    if (on || IN_APP || !$('#push-nudge')) return;
     const iosNeedsInstall = isIOS() && !isStandalone();
     if (!iosNeedsInstall && (!pushSupported() || Notification.permission === 'denied')) return;
     $('#push-nudge').innerHTML = `<div class="card nudge">${icon('bell')}<div style="flex:1"><b>Yangi takliflarni o'tkazib yubormang</b><div class="small muted">${iosNeedsInstall ? 'iPhone\'da bildirishnoma uchun ilovani bosh ekranga o\'rnating' : 'Taklif kelganda telefoningizga darhol xabar keladi'}</div></div>
@@ -1250,6 +1259,10 @@ function pageProfile() {
   </div></div>`;
   const pst = $('#push-st'), pbtn = $('#push-btn'), ptest = $('#push-test');
   const refreshPush = async () => {
+    if (IN_APP) {
+      pst.textContent = 'TuronYuk ilovasi yangi takliflarni o\'zi tekshiradi (taxminan har 15 daqiqada) va telefonga xabar yuboradi. O\'chirish: telefon Sozlamalari → Ilovalar → TuronYuk → Bildirishnomalar.';
+      pbtn.classList.add('hidden'); ptest.classList.add('hidden'); return;
+    }
     const on = await pushEnabled();
     if (!pushSupported()) {
       pst.textContent = isIOS() && !isStandalone() ? 'iPhone\'da avval ilovani bosh ekranga o\'rnating, keyin shu yerda yoqing.' : 'Bu brauzer bildirishnomalarni qo\'llab-quvvatlamaydi.';
