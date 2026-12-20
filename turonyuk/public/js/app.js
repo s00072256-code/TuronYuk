@@ -9,7 +9,7 @@ const PAYMENTS = ['Naqd', 'Bank o\'tkazmasi', 'Karta orqali', 'Kelishiladi'];
 const ROLE_NAMES = { admin: 'Administrator', shipper: 'Yuk egasi', carrier: 'Moshina egasi' };
 const STATUS = { active: ['Faol', 'ok'], closed: ['Yopilgan', 'gray'], blocked: ['Bloklangan', 'danger'], pending: ['Kutilmoqda', 'amber'], accepted: ['Qabul qilindi', 'ok'], rejected: ['Rad etildi', 'danger'] };
 const DEFAULT_CENTER = [41.3111, 69.2797]; // Toshkent
-const TILE = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+const TILE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const TILE_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 
 /* ===================== Ikonkalar ===================== */
