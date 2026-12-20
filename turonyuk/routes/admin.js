@@ -2,6 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { q, log } = require('../db');
 const { requireRole, wrap } = require('../lib/util');
+const billing = require('../lib/billing');
 
 const router = express.Router();
 router.use(requireRole('admin'));
@@ -35,7 +36,7 @@ router.get('/users', wrap(async (req, res) => {
   if (req.query.q) { p.push('%' + req.query.q + '%'); w.push(`(email ILIKE $${p.length} OR name ILIKE $${p.length} OR phone ILIKE $${p.length} OR company ILIKE $${p.length})`); }
   if (req.query.role) { p.push(req.query.role); w.push(`role=$${p.length}`); }
   if (req.query.blocked === '1') w.push('is_blocked');
-  const { rows } = await q(`SELECT id,email,name,phone,company,role,is_blocked,last_login,created_at,
+  const { rows } = await q(`SELECT id,email,name,phone,company,role,is_blocked,last_login,created_at,balance,pro_until,
       (SELECT count(*)::int FROM cargos c WHERE c.user_id=users.id) AS cargo_count,
       (SELECT count(*)::int FROM trucks t WHERE t.user_id=users.id) AS truck_count
     FROM users ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY created_at DESC LIMIT 500`, p);
@@ -103,6 +104,72 @@ router.get('/offers', wrap(async (req, res) => {
 router.delete('/offers/:id', wrap(async (req, res) => {
   await q('DELETE FROM offers WHERE id=$1', [+req.params.id || 0]);
   res.json({ ok: true });
+}));
+
+/* ===================== MOLIYA ===================== */
+
+router.get('/finance', wrap(async (req, res) => {
+  const t = await q(`SELECT
+    (SELECT coalesce(sum(amount),0)::bigint FROM payments WHERE status='paid') AS revenue,
+    (SELECT coalesce(sum(amount),0)::bigint FROM payments WHERE status='paid' AND paid_at >= date_trunc('month', now())) AS revenue_month,
+    (SELECT coalesce(sum(amount),0)::bigint FROM payments WHERE status='paid' AND paid_at >= current_date) AS revenue_today,
+    (SELECT count(*) FROM payments WHERE status='paid') AS paid_count,
+    (SELECT coalesce(sum(balance),0)::bigint FROM users) AS balances,
+    (SELECT coalesce(-sum(amount),0)::bigint FROM transactions WHERE type IN ('top_cargo','top_truck')) AS spent_top,
+    (SELECT coalesce(-sum(amount),0)::bigint FROM transactions WHERE type='pro') AS spent_pro,
+    (SELECT count(*) FROM users WHERE pro_until > now()) AS pro_active,
+    (SELECT count(*) FROM cargos WHERE top_until > now()) + (SELECT count(*) FROM trucks WHERE top_until > now()) AS top_active`);
+  const pays = await q(`SELECT p.*, u.name, u.email FROM payments p JOIN users u ON u.id=p.user_id ORDER BY p.created_at DESC LIMIT 200`);
+  const txs = await q(`SELECT t.*, u.name, u.email FROM transactions t JOIN users u ON u.id=t.user_id ORDER BY t.created_at DESC LIMIT 200`);
+  res.json({
+    totals: t.rows[0],
+    payments: pays.rows,
+    transactions: txs.rows,
+    settings: await billing.getSettings(),
+    providers: {
+      payme: !!(process.env.PAYME_MERCHANT_ID && process.env.PAYME_KEY),
+      payme_test: process.env.PAYME_TEST === 'true',
+      click: !!(process.env.CLICK_SERVICE_ID && process.env.CLICK_MERCHANT_ID && process.env.CLICK_SECRET_KEY),
+    },
+  });
+}));
+
+router.put('/billing-settings', wrap(async (req, res) => {
+  try {
+    const s = await billing.setSettings(req.body || {});
+    log(req.user.id, 'admin_billing_settings', JSON.stringify(req.body));
+    res.json(s);
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message });
+  }
+}));
+
+// Balansni qo'lda o'zgartirish (bonus, naqd to'lov, tuzatish)
+router.post('/users/:id/balance', wrap(async (req, res) => {
+  const amount = Math.round(Number(req.body.amount));
+  if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 100000000) return res.status(400).json({ error: 'Summani kiriting (masalan 50000 yoki -20000)' });
+  const note = String(req.body.note || '').trim().slice(0, 200) || 'Admin tomonidan';
+  try {
+    const balance = await billing.tx((c) => billing.ledger(c, +req.params.id || 0, amount, 'admin_adjust', note));
+    log(req.user.id, 'admin_balance', `#${req.params.id}: ${amount > 0 ? '+' : ''}${amount} (${note})`);
+    res.json({ balance });
+  } catch (e) {
+    if (e.code === 'NO_FUNDS') return res.status(400).json({ error: 'Balans manfiy bo\'lib qoladi' });
+    throw e;
+  }
+}));
+
+// PRO'ni sovg'a qilish yoki o'chirish
+router.post('/users/:id/pro', wrap(async (req, res) => {
+  const days = parseInt(req.body.days, 10);
+  if (!Number.isFinite(days) || days < 0 || days > 3650) return res.status(400).json({ error: 'Kunlar soni 0–3650' });
+  const { rows } = await q(days === 0
+    ? 'UPDATE users SET pro_until=NULL WHERE id=$1 RETURNING pro_until'
+    : `UPDATE users SET pro_until = GREATEST(coalesce(pro_until, now()), now()) + make_interval(days => $2) WHERE id=$1 RETURNING pro_until`,
+  days === 0 ? [+req.params.id || 0] : [+req.params.id || 0, days]);
+  if (!rows[0] && days !== 0) return res.status(404).json({ error: 'Topilmadi' });
+  log(req.user.id, 'admin_pro', `#${req.params.id}: ${days} kun`);
+  res.json({ pro_until: rows[0] ? rows[0].pro_until : null });
 }));
 
 module.exports = router;

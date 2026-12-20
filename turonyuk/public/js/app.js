@@ -57,6 +57,10 @@ const ICONS = {
   nav: '<path d="m3 11 19-9-9 19-2-8-8-2z"/>',
   block: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
   key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/>',
+  wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
+  rocket: '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/>',
+  crown: '<path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/><path d="M5 21h14"/>',
+  card: '<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/>',
   home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
   bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
@@ -99,7 +103,7 @@ async function api(path, opts = {}) {
   const r = await fetch('/api' + path, o);
   let d = null;
   try { d = await r.json(); } catch (e) { /* bo'sh javob */ }
-  if (!r.ok) { const e = new Error((d && d.error) || 'Xatolik yuz berdi'); e.status = r.status; throw e; }
+  if (!r.ok) { const e = new Error((d && d.error) || 'Xatolik yuz berdi'); e.status = r.status; e.code = d && d.code; e.data = d; throw e; }
   return d;
 }
 
@@ -191,6 +195,212 @@ async function drawRoute(map, a, b, layer) {
   } catch (e) { /* tarmoq xatosi */ }
   L.polyline([a, b], { color: '#0D9488', weight: 3, dashArray: '8 8' }).addTo(layer);
   return { km: haversine(a[0], a[1], b[0], b[1]) * 1.25, h: null, real: false };
+}
+
+/* ===================== TO'LOVLAR: TOP, PRO, HAMYON ===================== */
+const fmtSom = (n) => `${fmtNum(n || 0, 0)} so'm`;
+const isTopItem = (x) => !!(x && x.top_until && new Date(x.top_until) > new Date());
+const isProUser = (u) => !!(u && u.pro_until && new Date(u.pro_until) > new Date());
+const topBadge = (x) => (isTopItem(x) ? `<span class="pill top-pill">${icon('rocket')} TOP</span>` : '');
+const proBadge = (on) => (on ? `<span class="pro-badge" title="PRO foydalanuvchi">${icon('crown')} PRO</span>` : '');
+
+async function refreshMe() {
+  try { S.me = (await api('/me')).user; renderHeader(); } catch (e) { /* */ }
+}
+
+function limitModal(msg) {
+  modal({
+    title: `${icon('crown')} Bepul tarif chegarasi`,
+    body: `<p style="margin:0">${esc(msg)}</p>
+      <div class="pro-mini">${icon('check')} Cheksiz e'lon va takliflar<br>${icon('check')} Profilda va e'lonlarda <b>PRO</b> belgisi<br>${icon('check')} Mijozlar ko'proq ishonadi</div>`,
+    foot: `<button class="btn btn-ghost" data-close>Keyinroq</button><a class="btn btn-primary" href="#/wallet" data-close>${icon('crown')} PRO'ni ko'rish</a>`,
+  });
+}
+
+function noFundsHtml(need, balance) {
+  return `<div class="err-box">Balansda mablag' yetarli emas. Kerak: <b>${fmtSom(need)}</b>, balansda: <b>${fmtSom(balance)}</b></div>
+    <a class="btn btn-dark btn-block" href="#/wallet?amount=${Math.max(1000, need - (balance || 0))}" data-close>${icon('wallet')} Balansni to'ldirish</a>`;
+}
+
+async function topModal(kind, item, onDone) {
+  let prices;
+  try { prices = await api('/billing/prices'); } catch (e) { return toast(e.message, 'err'); }
+  const bal = Number(S.me.balance) || 0;
+  const name = kind === 'cargo' ? item.title : `${item.brand} ${item.model || ''}`;
+  modal({
+    title: `${icon('rocket')} E'lonni TOPga ko'tarish`,
+    body: `<div class="small muted">${esc(name)}</div>
+      <div class="top-explain">${icon('zap')}<span>TOP e'lon ro'yxatlarda va xaritada <b>eng birinchi</b> turadi, sariq ramka va <b>TOP</b> belgisi bilan ajralib turadi.</span></div>
+      ${isTopItem(item) ? `<div class="pill ok" style="justify-self:start">Hozir TOPda: ${fmtDate(item.top_until)} gacha — muddat qo'shiladi</div>` : ''}
+      <div class="plan-pick">
+        <label class="plan-opt"><input type="radio" name="tdays" value="3" checked><span><b>3 kun</b><em>${fmtSom(prices.price_top_3)}</em></span></label>
+        <label class="plan-opt"><input type="radio" name="tdays" value="7"><span><b>7 kun</b><em>${fmtSom(prices.price_top_7)}</em><small>Tejamkor</small></span></label>
+      </div>
+      <div class="row small" style="justify-content:space-between"><span class="muted">Balansingiz</span><b>${fmtSom(bal)}</b></div>
+      <div id="top-err" class="grid" style="gap:10px"></div>`,
+    foot: `<button class="btn btn-ghost" data-close>Bekor qilish</button><button class="btn btn-primary" id="top-buy">${icon('rocket')} Sotib olish</button>`,
+    onMount: (m, close) => $('#top-buy', m).onclick = async (e) => {
+      const btn = e.currentTarget;
+      const days = +$('input[name=tdays]:checked', m).value;
+      setBusy(btn, true);
+      try {
+        const r = await api('/top', { method: 'POST', body: { kind, id: item.id, days } });
+        close(); toast(`E'lon ${fmtDate(r.top_until)} gacha TOPda!`);
+        await refreshMe(); if (onDone) onDone();
+      } catch (er) {
+        setBusy(btn, false);
+        if (er.code === 'NO_FUNDS') $('#top-err', m).innerHTML = noFundsHtml(er.data.need, bal);
+        else toast(er.message, 'err');
+      }
+    },
+  });
+}
+
+async function pageWallet(params) {
+  const w = await api('/wallet');
+  S.me.balance = w.balance; S.me.pro_until = w.pro_until; renderHeader();
+  const s = w.prices; const anyProv = w.providers.payme || w.providers.click;
+  const TX = { topup: ['Balans to\'ldirildi', 'ok'], top_cargo: ['Yuk TOP', 'amber'], top_truck: ['Moshina TOP', 'amber'], pro: ['PRO obuna', 'teal'], admin_adjust: ['Administrator', 'gray'], refund: ['Qaytarildi', 'danger'] };
+  const presetAmount = +params.get('amount') || 50000;
+  $('#app').innerHTML = `
+  <div class="page-head"><div class="container"><h1>Hamyon</h1><p>Balans, PRO obuna va to'lovlar tarixi</p></div></div>
+  <div class="container page-body" style="max-width:1100px">
+    <div id="pay-status"></div>
+    <div class="wallet-grid">
+      <div class="card bal-card">
+        <div class="small" style="opacity:.7;font-weight:700;letter-spacing:.06em">BALANS</div>
+        <div class="bal-sum">${fmtSom(w.balance)}</div>
+        <div class="row wrap" style="gap:8px">${w.is_pro ? `<span class="pro-badge lg">${icon('crown')} PRO · ${fmtDate(w.pro_until)} gacha</span>` : '<span class="pill" style="background:rgba(255,255,255,.12);color:#fff">Bepul tarif</span>'}</div>
+        ${!w.is_pro && (s.free_max_listings || s.free_offers_per_day) ? `<div class="usage">
+          ${s.free_max_listings ? `<div><span>Faol e'lonlar</span><b>${w.usage.listings} / ${s.free_max_listings}</b><i style="width:${Math.min(100, (w.usage.listings / s.free_max_listings) * 100)}%"></i></div>` : ''}
+          ${s.free_offers_per_day ? `<div><span>Takliflar (24 soat)</span><b>${w.usage.offers} / ${s.free_offers_per_day}</b><i style="width:${Math.min(100, (w.usage.offers / s.free_offers_per_day) * 100)}%"></i></div>` : ''}
+        </div>` : ''}
+      </div>
+      <div class="card card-pad">
+        <h3>${icon('card')} Balansni to'ldirish</h3>
+        ${anyProv ? `<form id="topup" class="grid" style="gap:14px">
+          <div class="amount-chips">${[20000, 50000, 100000, 200000].map((a) => `<button type="button" class="chip ${a === presetAmount ? 'active' : ''}" data-a="${a}">${fmtNum(a, 0)}</button>`).join('')}</div>
+          <div class="input-group"><input class="input" id="tu-amount" type="number" min="1000" step="1000" value="${presetAmount}"><span class="suffix">so'm</span></div>
+          <div class="prov-pick">
+            ${w.providers.payme ? `<label class="prov-opt"><input type="radio" name="prov" value="payme" checked><span class="prov payme">payme</span></label>` : ''}
+            ${w.providers.click ? `<label class="prov-opt"><input type="radio" name="prov" value="click" ${w.providers.payme ? '' : 'checked'}><span class="prov click">click</span></label>` : ''}
+          </div>
+          <button class="btn btn-primary btn-lg" id="tu-go">${icon('arrow')} To'lovga o'tish</button>
+          <span class="small muted">Uzcard, Humo va boshqa kartalar. To'lovdan so'ng saytga qaytasiz va balans avtomatik yangilanadi.</span>
+        </form>` : `<div class="empty" style="padding:24px"><div class="ic">${icon('card')}</div><p style="margin:0">Onlayn to'lov hali ulanmagan.<br>Balansni to'ldirish uchun administrator bilan bog'laning.</p></div>`}
+      </div>
+    </div>
+
+    <div class="grid g2" style="margin-top:18px">
+      <div class="card card-pad pro-card">
+        <h3>${icon('crown')} PRO obuna</h3>
+        <ul class="pro-list">
+          <li>${icon('check')} <span><b>Cheksiz</b> faol e'lonlar${s.free_max_listings ? ` <span class="muted">(bepul: ${s.free_max_listings} ta)</span>` : ''}</span></li>
+          <li>${icon('check')} <span><b>Cheksiz</b> takliflar${s.free_offers_per_day ? ` <span class="muted">(bepul: kuniga ${s.free_offers_per_day} ta)</span>` : ''}</span></li>
+          <li>${icon('check')} <span>Profil va e'lonlarda <b>PRO</b> belgisi — mijozlar ishonchi</span></li>
+        </ul>
+        <div class="plan-pick">
+          <button class="plan-opt btn-plan" data-m="1"><span><b>1 oy</b><em>${fmtSom(s.price_pro_1)}</em></span></button>
+          <button class="plan-opt btn-plan" data-m="3"><span><b>3 oy</b><em>${fmtSom(s.price_pro_3)}</em>${s.price_pro_1 * 3 > s.price_pro_3 ? `<small>−${Math.round((1 - s.price_pro_3 / (s.price_pro_1 * 3)) * 100)}%</small>` : ''}</span></button>
+        </div>
+        <div id="pro-err" class="grid" style="gap:10px;margin-top:12px"></div>
+      </div>
+      <div class="card card-pad">
+        <h3>${icon('rocket')} TOP e'lon</h3>
+        <p class="muted">E'loningiz ro'yxat va xaritada eng birinchi turadi va sariq ramka bilan ajralib turadi.</p>
+        <div class="price-rows"><div><span>3 kun</span><b>${fmtSom(s.price_top_3)}</b></div><div><span>7 kun</span><b>${fmtSom(s.price_top_7)}</b></div></div>
+        <a class="btn btn-ghost" href="#/my">${icon('list')} E'lonlarimni TOPga ko'tarish</a>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:18px"><div class="card-pad" style="padding-bottom:8px"><h3 style="margin:0">${icon('clock')} Tarix</h3></div>
+      ${w.transactions.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Sana</th><th>Turi</th><th>Izoh</th><th style="text-align:right">Summa</th><th style="text-align:right">Balans</th></tr></thead><tbody>
+        ${w.transactions.map((t) => `<tr><td class="small">${new Date(t.created_at).toLocaleString('ru-RU')}</td><td><span class="pill ${TX[t.type]?.[1] || ''}">${TX[t.type]?.[0] || esc(t.type)}</span></td>
+          <td class="small">${esc(t.note || '')}</td><td style="text-align:right;font-weight:800;color:${t.amount > 0 ? 'var(--ok)' : 'var(--text)'}">${t.amount > 0 ? '+' : ''}${fmtNum(t.amount, 0)}</td><td class="small" style="text-align:right">${fmtNum(t.balance_after, 0)}</td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="empty" style="padding:30px">Hali amaliyotlar yo\'q</div>'}
+    </div>
+  </div>`;
+
+  // To'lovdan qaytganda holatni kuzatish
+  const pid = +params.get('payment');
+  if (pid) {
+    const box = $('#pay-status');
+    let tries = 0; let timer = null;
+    const check = async () => {
+      try {
+        const p = await api('/payments/' + pid);
+        if (p.status === 'paid') {
+          clearInterval(timer);
+          box.innerHTML = `<div class="card nudge ok-nudge">${icon('okc')}<div><b>To'lov qabul qilindi!</b><div class="small muted">Balansingizga ${fmtSom(p.amount)} tushdi.</div></div></div>`;
+          setTimeout(() => go('/wallet'), 1800);
+          return;
+        }
+        if (p.status === 'cancelled') {
+          clearInterval(timer);
+          box.innerHTML = `<div class="card nudge">${icon('alert')}<div><b>To'lov bekor qilindi</b><div class="small muted">Pul yechilmagan. Qayta urinib ko'rishingiz mumkin.</div></div></div>`;
+          return;
+        }
+        box.innerHTML = `<div class="card nudge"><span class="spinner" style="width:22px;height:22px;border-width:3px"></span><div><b>To'lov tekshirilmoqda...</b><div class="small muted">Odatda bir necha soniya oladi.</div></div></div>`;
+      } catch (e) { clearInterval(timer); }
+      if (++tries > 40) clearInterval(timer);
+    };
+    timer = setInterval(check, 3000); S.timers.push(timer); check();
+  }
+
+  $$('.chip').forEach((c) => c.onclick = () => { $$('.chip').forEach((x) => x.classList.toggle('active', x === c)); $('#tu-amount').value = c.dataset.a; });
+  const f = $('#topup');
+  if (f) f.onsubmit = async (e) => {
+    e.preventDefault();
+    const amount = +$('#tu-amount').value; const provider = ($('input[name=prov]:checked') || {}).value;
+    if (!amount || amount < 1000) return toast('Kamida 1 000 so\'m', 'err');
+    setBusy($('#tu-go'), true, 'To\'lov sahifasi ochilmoqda...');
+    try { const r = await api('/payments', { method: 'POST', body: { provider, amount } }); location.href = r.url; } catch (er) { toast(er.message, 'err'); setBusy($('#tu-go'), false); }
+  };
+  $$('.btn-plan').forEach((b) => b.onclick = async () => {
+    const months = +b.dataset.m; const price = months === 3 ? s.price_pro_3 : s.price_pro_1;
+    if (!(await confirmBox(`PRO obuna <b>${months} oy</b>ga — <b>${fmtSom(price)}</b> balansdan yechiladi.`, 'Sotib olish', false))) return;
+    try { const r = await api('/pro', { method: 'POST', body: { months } }); toast(`PRO ${fmtDate(r.pro_until)} gacha faol!`); await refreshMe(); route(); } catch (er) {
+      if (er.code === 'NO_FUNDS') { $('#pro-err').innerHTML = noFundsHtml(er.data.need, w.balance); $('#pro-err').scrollIntoView({ behavior: 'smooth', block: 'center' }); } else toast(er.message, 'err');
+    }
+  });
+}
+
+async function adminFinance() {
+  const d = await api('/admin/finance'); const t = d.totals; const s = d.settings; const pv = d.providers;
+  const card = (ic, cls, v, l) => `<div class="card stat"><div class="ic ${cls}">${icon(ic)}</div><div><b style="font-size:20px">${v}</b><span>${l}</span></div></div>`;
+  const PS = { pending: ['Kutilmoqda', 'gray'], processing: ['Jarayonda', 'amber'], paid: ['To\'langan', 'ok'], cancelled: ['Bekor', 'danger'] };
+  const TX = { topup: 'To\'ldirish', top_cargo: 'Yuk TOP', top_truck: 'Moshina TOP', pro: 'PRO', admin_adjust: 'Admin', refund: 'Qaytarish' };
+  $('#am').innerHTML = `<div class="row wrap" style="justify-content:space-between;margin-bottom:18px"><div><h1 style="margin:0">Moliya</h1><p class="muted" style="margin:0">Tushumlar, narxlar va to'lov tizimlari</p></div>
+    <div class="row wrap"><span class="pill ${pv.payme ? 'ok' : 'gray'}">Payme: ${pv.payme ? (pv.payme_test ? 'test rejim' : 'ulangan') : 'ulanmagan'}</span><span class="pill ${pv.click ? 'ok' : 'gray'}">Click: ${pv.click ? 'ulangan' : 'ulanmagan'}</span></div></div>
+    <div class="stats" style="margin-bottom:16px">
+      ${card('money', 'ic-teal', fmtSom(t.revenue), 'Jami tushum')}${card('calendar', 'ic-navy', fmtSom(t.revenue_month), 'Shu oy')}
+      ${card('zap', 'ic-amber', fmtSom(t.revenue_today), 'Bugun')}${card('wallet', 'ic-rose', fmtSom(t.balances), 'Foydalanuvchilar balansi')}
+    </div>
+    <div class="stats" style="margin-bottom:22px">
+      ${card('crown', 'ic-amber', fmtNum(t.pro_active, 0), 'Faol PRO')}${card('rocket', 'ic-teal', fmtNum(t.top_active, 0), 'Faol TOP e\'lonlar')}
+      ${card('crown', 'ic-navy', fmtSom(t.spent_pro), 'PRO\'ga sarflangan')}${card('rocket', 'ic-rose', fmtSom(t.spent_top), 'TOP\'ga sarflangan')}
+    </div>
+    <div class="card card-pad" style="margin-bottom:18px"><h3>${icon('edit')} Narxlar va bepul tarif cheklovlari</h3>
+      <form id="bs" class="grid g3">
+        <div class="field"><label>TOP 3 kun (so'm)</label><input class="input" type="number" min="0" name="price_top_3" value="${s.price_top_3}"></div>
+        <div class="field"><label>TOP 7 kun (so'm)</label><input class="input" type="number" min="0" name="price_top_7" value="${s.price_top_7}"></div>
+        <div class="field"><label>PRO 1 oy (so'm)</label><input class="input" type="number" min="0" name="price_pro_1" value="${s.price_pro_1}"></div>
+        <div class="field"><label>PRO 3 oy (so'm)</label><input class="input" type="number" min="0" name="price_pro_3" value="${s.price_pro_3}"></div>
+        <div class="field"><label>Bepul: faol e'lonlar soni</label><input class="input" type="number" min="0" name="free_max_listings" value="${s.free_max_listings}"><span class="small muted">0 = cheklovsiz</span></div>
+        <div class="field"><label>Bepul: kunlik takliflar</label><input class="input" type="number" min="0" name="free_offers_per_day" value="${s.free_offers_per_day}"><span class="small muted">0 = cheklovsiz</span></div>
+        <div class="span-all row" style="justify-content:flex-end"><button class="btn btn-dark">${icon('check')} Saqlash</button></div>
+      </form></div>
+    <div class="card" style="margin-bottom:18px"><div class="card-pad" style="padding-bottom:6px"><h3 style="margin:0">${icon('card')} To'lovlar (Payme / Click)</h3></div>
+      <div class="table-wrap">${d.payments.length ? `<table class="tbl"><thead><tr><th>#</th><th>Foydalanuvchi</th><th>Tizim</th><th>Summa</th><th>Holat</th><th>Yaratildi</th><th>To'landi</th></tr></thead><tbody>
+      ${d.payments.map((p) => `<tr><td class="small">${p.id}</td><td class="small"><b>${esc(p.name)}</b><div class="muted">${esc(p.email)}</div></td><td><span class="prov sm ${p.provider}">${p.provider}</span></td>
+        <td><b>${fmtSom(p.amount)}</b></td><td><span class="pill ${PS[p.status][1]}">${PS[p.status][0]}</span></td><td class="small">${new Date(p.created_at).toLocaleString('ru-RU')}</td><td class="small">${p.paid_at ? new Date(p.paid_at).toLocaleString('ru-RU') : '—'}</td></tr>`).join('')}
+      </tbody></table>` : '<div class="empty" style="padding:30px">Hali to\'lovlar yo\'q</div>'}</div></div>
+    <div class="card"><div class="card-pad" style="padding-bottom:6px"><h3 style="margin:0">${icon('list')} Balans harakatlari</h3></div>
+      <div class="table-wrap">${d.transactions.length ? `<table class="tbl"><thead><tr><th>Sana</th><th>Foydalanuvchi</th><th>Turi</th><th>Izoh</th><th style="text-align:right">Summa</th></tr></thead><tbody>
+      ${d.transactions.map((x) => `<tr><td class="small">${new Date(x.created_at).toLocaleString('ru-RU')}</td><td class="small"><b>${esc(x.name)}</b></td><td><span class="pill">${TX[x.type] || esc(x.type)}</span></td>
+        <td class="small">${esc(x.note || '')}</td><td style="text-align:right;font-weight:800;color:${x.amount > 0 ? 'var(--ok)' : 'var(--text)'}">${x.amount > 0 ? '+' : ''}${fmtNum(x.amount, 0)}</td></tr>`).join('')}
+      </tbody></table>` : '<div class="empty" style="padding:30px">Hali harakatlar yo\'q</div>'}</div></div>`;
+  $('#bs').onsubmit = async (e) => { e.preventDefault(); try { await api('/admin/billing-settings', { method: 'PUT', body: formData(e.target) }); toast('Sozlamalar saqlandi'); } catch (er) { toast(er.message, 'err'); } };
 }
 
 /* ===================== MOBIL ILOVA (PWA) ===================== */
@@ -331,9 +541,10 @@ function renderHeader() {
         <div class="user-menu">
           <button class="user-chip" id="um-btn"><span class="avatar">${initials(me.name)}</span><span class="nm">${esc(me.name.split(' ')[0])}</span></button>
           <div class="dropdown" id="um">
-            <div class="dd-head"><b>${esc(me.name)}</b><div class="small muted">${esc(me.email)}</div><span class="pill teal" style="margin-top:6px">${ROLE_NAMES[me.role]}</span></div>
+            <div class="dd-head"><b>${esc(me.name)}</b><div class="small muted">${esc(me.email)}</div><span class="pill teal" style="margin-top:6px">${ROLE_NAMES[me.role]}</span> ${proBadge(isProUser(me))}</div>
             ${me.role !== 'carrier' ? `<a href="#/new/cargo">${icon('plus')} Yuk e'lon qilish</a>` : ''}
             ${me.role !== 'shipper' ? `<a href="#/new/truck">${icon('plus')} Moshina qo'shish</a>` : ''}
+            <a href="#/wallet" class="dd-wallet">${icon('wallet')} Hamyon <b>${fmtSom(me.balance)}</b></a>
             <a href="#/my">${icon('list')} Mening e'lonlarim</a>
             <a href="#/offers">${icon('inbox')} Takliflar</a>
             <a href="#/profile">${icon('user')} Profil</a>
@@ -375,11 +586,11 @@ async function refreshUnread() {
 
 /* ===================== Komponentlar ===================== */
 function cargoCard(c) {
-  return `<div class="card lcard" onclick="go('/cargo/${c.id}')">
+  return `<div class="card lcard ${isTopItem(c) ? 'is-top' : ''}" onclick="go('/cargo/${c.id}')">
     <div class="cargo-top"></div>
     <div class="lcard-body">
       <div class="row" style="justify-content:space-between;align-items:flex-start">
-        <h3>${esc(c.title)}</h3>${c.is_dangerous ? `<span class="pill danger">${icon('alert')} Xavfli</span>` : ''}
+        <h3>${esc(c.title)} ${proBadge(c.owner_pro)}</h3><span class="row" style="gap:6px">${topBadge(c)}${c.is_dangerous ? `<span class="pill danger">${icon('alert')} Xavfli</span>` : ''}</span>
       </div>
       <div class="route">
         <span class="dot a"></span><span class="addr">${esc(c.from_address)}</span>
@@ -400,13 +611,13 @@ function cargoCard(c) {
 }
 
 function truckCard(t) {
-  return `<div class="card lcard" onclick="go('/truck/${t.id}')">
+  return `<div class="card lcard ${isTopItem(t) ? 'is-top' : ''}" onclick="go('/truck/${t.id}')">
     <div class="truck-photo">
       ${t.image_id ? `<img src="/api/images/${t.image_id}" alt="" loading="lazy">` : `<div class="ph">${icon('truck')}</div>`}
-      <span class="tag pill teal" style="background:rgba(255,255,255,.95)">${esc(t.body_type)}</span>
+      <span class="tag pill teal" style="background:rgba(255,255,255,.95)">${esc(t.body_type)}</span>${isTopItem(t) ? `<span class="tag-r">${topBadge(t)}</span>` : ''}
     </div>
     <div class="lcard-body">
-      <h3>${esc(t.brand)} ${esc(t.model || '')} ${t.year ? `<span class="muted small">· ${t.year}</span>` : ''}</h3>
+      <h3>${esc(t.brand)} ${esc(t.model || '')} ${t.year ? `<span class="muted small">· ${t.year}</span>` : ''} ${proBadge(t.owner_pro)}</h3>
       <div class="route"><span class="dot b"></span><span class="addr">${esc(t.location_address)}</span></div>
       <div class="specs">
         <span class="pill amber">${icon('weight')} ${fmtNum(t.capacity_t)} t</span>
@@ -770,6 +981,7 @@ function ownerActions(kind, it) {
   return `<div class="card card-pad" style="margin-top:16px"><h4>${S.me.role === 'admin' && S.me.id !== it.user_id ? 'Admin boshqaruvi' : 'E\'lonni boshqarish'}</h4>
     <div class="row" style="margin-bottom:12px">Holat: ${statusPill(it.status)} <span class="muted small">· ${fmtNum(it.views, 0)} ko'rish</span></div>
     <div class="grid" style="gap:8px">
+      ${it.status === 'active' ? `<button class="btn btn-primary" id="buy-top">${icon('rocket')} ${isTopItem(it) ? `TOPda ${fmtDate(it.top_until)} gacha — uzaytirish` : 'TOPga ko\'tarish'}</button>` : ''}
       <a class="btn btn-ghost" href="#/edit/${kind}/${it.id}">${icon('edit')} Tahrirlash</a>
       ${it.status === 'active' ? `<button class="btn btn-ghost" data-st="closed">${icon('lock')} Yopish (band)</button>` : it.status === 'closed' || S.me.role === 'admin' ? `<button class="btn btn-ghost" data-st="active">${icon('refresh')} Faollashtirish</button>` : ''}
       ${S.me.role === 'admin' && it.status !== 'blocked' ? `<button class="btn btn-ghost" data-st="blocked">${icon('block')} Bloklash</button>` : ''}
@@ -778,8 +990,9 @@ function ownerActions(kind, it) {
 }
 function bindOwnerActions(kind, it) {
   $$('[data-st]').forEach((b) => b.onclick = async () => {
-    try { await api(`/${kind}s/${it.id}/status`, { method: 'PATCH', body: { status: b.dataset.st } }); toast('Holat yangilandi'); route(); } catch (e) { toast(e.message, 'err'); }
+    try { await api(`/${kind}s/${it.id}/status`, { method: 'PATCH', body: { status: b.dataset.st } }); toast('Holat yangilandi'); route(); } catch (e) { if (e.code === 'LIMIT') limitModal(e.message); else toast(e.message, 'err'); }
   });
+  const bt = $('#buy-top'); if (bt) bt.onclick = () => topModal(kind, it, () => route());
   const d = $('#del'); if (d) d.onclick = async () => {
     if (!(await confirmBox('E\'lonni butunlay o\'chirasizmi? Bu amalni qaytarib bo\'lmaydi.', 'O\'chirish'))) return;
     try { await api(`/${kind}s/${it.id}`, { method: 'DELETE' }); toast('E\'lon o\'chirildi'); go('/my'); } catch (e) { toast(e.message, 'err'); }
@@ -795,7 +1008,7 @@ function contactBlock(it, kind) {
     <div style="font-size:30px;font-weight:800;letter-spacing:-.03em;margin:4px 0 16px">${kind === 'cargo' ? fmtPrice(it.price, it.currency) : (it.price_per_km ? `${fmtNum(it.price_per_km, 0)} ${esc(it.currency)}<span class="muted" style="font-size:16px">/km</span>` : 'Kelishiladi')}</div>
     ${kind === 'cargo' && it.payment_type ? `<div class="small muted" style="margin:-10px 0 16px">To'lov: ${esc(it.payment_type)}</div>` : ''}
     <div class="row" style="margin-bottom:16px"><span class="avatar" style="width:46px;height:46px;border-radius:13px">${initials(it.owner_name)}</span>
-      <div><b>${esc(it.owner_name)}</b><div class="small muted">${it.owner_company ? esc(it.owner_company) + ' · ' : ''}${fmtDate(it.owner_since)} dan beri</div></div></div>
+      <div><b>${esc(it.owner_name)}</b> ${proBadge(it.owner_pro)}<div class="small muted">${it.owner_company ? esc(it.owner_company) + ' · ' : ''}${fmtDate(it.owner_since)} dan beri</div></div></div>
     ${it.contact_hidden
     ? `<div class="contact-line">${icon('phone')} ${esc(phone || '—')}</div><a class="btn btn-dark btn-block" href="#/login?next=${encodeURIComponent(location.hash.slice(1))}">Raqamni ko'rish uchun kiring</a>`
     : `${phone ? `<a class="contact-line" href="tel:${esc(phone)}">${icon('phone')} ${esc(phone)}</a>` : ''}${it.owner_email ? `<a class="contact-line" href="mailto:${esc(it.owner_email)}">${icon('mail')} ${esc(it.owner_email)}</a>` : ''}`}
@@ -823,7 +1036,7 @@ async function offerModal(kind, it) {
       try {
         await api('/offers', { method: 'POST', body: { target_type: kind, target_id: it.id, attach_id: $('#of-att').value, price: $('#of-price').value, currency: $('#of-cur').value, message: $('#of-msg').value } });
         close(); toast('Taklif yuborildi! Javobni "Takliflar" bo\'limida kuting.');
-      } catch (er) { toast(er.message, 'err'); setBusy(e.currentTarget, false); }
+      } catch (er) { setBusy(e.currentTarget, false); if (er.code === 'LIMIT') { close(); limitModal(er.message); } else toast(er.message, 'err'); }
     },
   });
 }
@@ -1027,7 +1240,7 @@ async function pageCargoForm(id) {
     try {
       const r = await api(id ? '/cargos/' + id : '/cargos', { method: id ? 'PUT' : 'POST', body: d });
       toast(id ? 'O\'zgarishlar saqlandi' : 'Yuk e\'lon qilindi!'); go('/cargo/' + r.id);
-    } catch (er) { $('#ferr').textContent = er.message; $('#ferr').classList.remove('hidden'); setBusy($('#fsave'), false); }
+    } catch (er) { setBusy($('#fsave'), false); if (er.code === 'LIMIT') return limitModal(er.message); $('#ferr').textContent = er.message; $('#ferr').classList.remove('hidden'); }
   };
 }
 
@@ -1136,7 +1349,7 @@ async function pageTruckForm(id) {
     try {
       const r = await api(id ? '/trucks/' + id : '/trucks', { method: id ? 'PUT' : 'POST', body: fd });
       toast(id ? 'O\'zgarishlar saqlandi' : 'Moshina qo\'shildi!'); go('/truck/' + r.id);
-    } catch (er) { $('#ferr').textContent = er.message; $('#ferr').classList.remove('hidden'); setBusy($('#fsave'), false); }
+    } catch (er) { setBusy($('#fsave'), false); if (er.code === 'LIMIT') return limitModal(er.message); $('#ferr').textContent = er.message; $('#ferr').classList.remove('hidden'); }
   };
 }
 
@@ -1167,13 +1380,15 @@ async function pageMy(params) {
       <td><a href="#/${tab}/${x.id}"><b>${esc(tab === 'cargo' ? x.title : `${x.brand} ${x.model || ''}`)}</b></a><div class="small muted">${esc(tab === 'cargo' ? `${x.from_address.split(',')[0]} → ${x.to_address.split(',')[0]}` : x.location_address.split(',').slice(0, 2).join(','))}</div></td>
       <td>${fmtNum(tab === 'cargo' ? x.weight_t : x.capacity_t)} t</td>
       <td>${tab === 'cargo' ? fmtPrice(x.price, x.currency) : (x.price_per_km ? fmtNum(x.price_per_km, 0) + ' ' + esc(x.currency) + '/km' : 'Kelishiladi')}</td>
-      <td>${statusPill(x.status)}</td><td>${fmtNum(x.views, 0)}</td><td class="small">${fmtDate(x.created_at)}</td>
+      <td>${statusPill(x.status)} ${topBadge(x)}</td><td>${fmtNum(x.views, 0)}</td><td class="small">${fmtDate(x.created_at)}</td>
       <td><div class="actions">
+        ${x.status === 'active' ? `<button class="btn btn-sm ${isTopItem(x) ? 'btn-ghost' : 'btn-primary'}" data-top="${x.id}" title="TOPga ko'tarish">${icon('rocket')} ${isTopItem(x) ? 'Uzaytirish' : 'TOP'}</button>` : ''}
         <a class="btn btn-ghost btn-sm" href="#/edit/${tab}/${x.id}" title="Tahrirlash">${icon('edit')}</a>
         ${x.status === 'active' ? `<button class="btn btn-ghost btn-sm" data-s="closed" data-id="${x.id}">${icon('lock')} Yopish</button>` : x.status === 'closed' ? `<button class="btn btn-ghost btn-sm" data-s="active" data-id="${x.id}">${icon('refresh')} Ochish</button>` : ''}
         <button class="btn btn-danger btn-sm" data-del="${x.id}" title="O'chirish">${icon('trash')}</button>
       </div></td></tr>`).join('')}</tbody></table></div>`;
-  $$('[data-s]').forEach((b) => b.onclick = async () => { try { await api(`/${tab}s/${b.dataset.id}/status`, { method: 'PATCH', body: { status: b.dataset.s } }); toast('Holat yangilandi'); route(); } catch (e) { toast(e.message, 'err'); } });
+  $$('[data-top]').forEach((b) => b.onclick = () => topModal(tab, r.items.find((x) => x.id === +b.dataset.top), () => route()));
+  $$('[data-s]').forEach((b) => b.onclick = async () => { try { await api(`/${tab}s/${b.dataset.id}/status`, { method: 'PATCH', body: { status: b.dataset.s } }); toast('Holat yangilandi'); route(); } catch (e) { if (e.code === 'LIMIT') limitModal(e.message); else toast(e.message, 'err'); } });
   $$('[data-del]').forEach((b) => b.onclick = async () => {
     if (!(await confirmBox('E\'lonni o\'chirasizmi?', 'O\'chirish'))) return;
     try { await api(`/${tab}s/${b.dataset.del}`, { method: 'DELETE' }); toast('O\'chirildi'); route(); } catch (e) { toast(e.message, 'err'); }
@@ -1234,7 +1449,7 @@ function pageProfile() {
   <div class="page-head"><div class="container"><h1>Profil</h1><p>Shaxsiy ma'lumotlar va xavfsizlik</p></div></div>
   <div class="container page-body" style="max-width:900px"><div class="grid" style="grid-template-columns:1fr;gap:18px">
     <div class="card card-pad"><div class="row" style="margin-bottom:22px"><span class="avatar lg">${initials(me.name)}</span>
-      <div><h3 style="margin:0">${esc(me.name)}</h3><div class="muted">${esc(me.email)}</div><span class="pill teal" style="margin-top:6px">${ROLE_NAMES[me.role]}</span></div></div>
+      <div><h3 style="margin:0">${esc(me.name)}</h3><div class="muted">${esc(me.email)}</div><span class="pill teal" style="margin-top:6px">${ROLE_NAMES[me.role]}</span> ${proBadge(isProUser(me))}</div></div>
       <form id="pf" class="grid g3">
         <div class="field"><label>Ism familiya</label><input class="input" name="name" value="${esc(me.name)}" required></div>
         <div class="field"><label>Telefon</label><input class="input" name="phone" value="${esc(me.phone || '')}" placeholder="+998 90 123 45 67"></div>
@@ -1247,6 +1462,9 @@ function pageProfile() {
         <div class="field"><label>Yangi parol</label><input class="input" type="password" name="password" minlength="6" required autocomplete="new-password"></div>
         <div class="field"><label>&nbsp;</label><button class="btn btn-ghost">Parolni yangilash</button></div>
       </form></div>
+    <div class="card card-pad"><h3>${icon('wallet')} Hamyon va obuna</h3>
+      <div class="setting-row"><div><b>Balans: ${fmtSom(me.balance)}</b> ${proBadge(isProUser(me))}<div class="small muted">${isProUser(me) ? `PRO ${fmtDate(me.pro_until)} gacha faol` : 'Bepul tarif — PRO bilan cheklovlarsiz ishlang'}</div></div>
+        <a class="btn btn-dark" href="#/wallet">${icon('wallet')} Hamyonni ochish</a></div></div>
     <div class="card card-pad"><h3>${icon('phoneapp')} Mobil ilova</h3>
       <div class="setting-row"><div><b>${isStandalone() ? 'Ilova o\'rnatilgan ✓' : 'TuronYuk\'ni telefoningizga o\'rnating'}</b><div class="small muted">Bosh ekranda ikonka, to'liq ekranli rejim, tezkor ochilish</div></div>
         ${isStandalone() ? '' : `<button class="btn btn-primary" onclick="installApp()">${icon('download')} O'rnatish</button>`}</div></div>
@@ -1357,13 +1575,13 @@ function pageRegister(params) {
 async function pageAdmin(section, params) {
   document.body.classList.add('no-footer');
   section = section || 'dashboard';
-  const nav = [['dashboard', 'grid', 'Boshqaruv paneli'], ['users', 'users', 'Foydalanuvchilar'], ['cargos', 'box', 'Yuklar'], ['trucks', 'truck', 'Moshinalar'], ['offers', 'send', 'Takliflar']];
+  const nav = [['dashboard', 'grid', 'Boshqaruv paneli'], ['users', 'users', 'Foydalanuvchilar'], ['cargos', 'box', 'Yuklar'], ['trucks', 'truck', 'Moshinalar'], ['offers', 'send', 'Takliflar'], ['finance', 'wallet', 'Moliya']];
   $('#app').innerHTML = `<div class="admin">
     <aside class="admin-nav"><div class="ttl">Admin panel</div>
       ${nav.map(([k, ic, t]) => `<a href="#/admin/${k}" class="${k === section ? 'active' : ''}">${icon(ic)} ${t}</a>`).join('')}
     </aside>
     <div class="admin-main" id="am"><div class="page-loader"><div class="spinner"></div></div></div></div>`;
-  const fn = { dashboard: adminDash, users: adminUsers, cargos: () => adminListings('cargo', params), trucks: () => adminListings('truck', params), offers: adminOffers }[section];
+  const fn = { dashboard: adminDash, users: adminUsers, cargos: () => adminListings('cargo', params), trucks: () => adminListings('truck', params), offers: adminOffers, finance: adminFinance }[section];
   if (!fn) return go('/admin');
   try { await fn(params); } catch (e) { $('#am').innerHTML = emptyBox('Xatolik', esc(e.message)); }
 }
@@ -1410,21 +1628,35 @@ async function adminUsers() {
   const load = async () => {
     const p = new URLSearchParams(Object.entries(formData($('#uf'))).filter(([, v]) => v));
     const r = await api('/admin/users?' + p);
-    $('#ut').innerHTML = r.items.length ? `<table class="tbl"><thead><tr><th>Foydalanuvchi</th><th>Telefon</th><th>Rol</th><th>E'lonlar</th><th>Ro'yxatdan</th><th>Oxirgi kirish</th><th>Holat</th><th></th></tr></thead><tbody>
+    $('#ut').innerHTML = r.items.length ? `<table class="tbl"><thead><tr><th>Foydalanuvchi</th><th>Telefon</th><th>Rol</th><th>E'lonlar</th><th>Balans</th><th>Ro'yxatdan</th><th>Oxirgi kirish</th><th>Holat</th><th></th></tr></thead><tbody>
       ${r.items.map((u) => `<tr>
         <td><div class="row" style="gap:10px"><span class="avatar">${initials(u.name)}</span><div><b>${esc(u.name)}</b><div class="small muted">${esc(u.email)}</div>${u.company ? `<div class="small muted">${esc(u.company)}</div>` : ''}</div></div></td>
         <td class="small">${esc(u.phone || '—')}</td>
         <td><select class="input" data-role="${u.id}" ${u.id === S.me.id ? 'disabled' : ''}>${Object.entries(ROLE_NAMES).map(([k, v]) => `<option value="${k}" ${k === u.role ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
         <td class="small"><a href="#/admin/cargos?user_id=${u.id}">${u.cargo_count} yuk</a> · <a href="#/admin/trucks?user_id=${u.id}">${u.truck_count} moshina</a></td>
+        <td class="small" style="white-space:nowrap"><b>${fmtSom(u.balance)}</b>${isProUser(u) ? `<div>${proBadge(true)} <span class="muted">${fmtDate(u.pro_until)}</span></div>` : ''}</td>
         <td class="small">${fmtDate(u.created_at)}</td><td class="small">${u.last_login ? timeAgo(u.last_login) : '—'}</td>
         <td>${u.is_blocked ? '<span class="pill danger">Bloklangan</span>' : '<span class="pill ok">Faol</span>'}</td>
-        <td><div class="actions">${u.id === S.me.id ? '<span class="small muted">Siz</span>' : `
+        <td><div class="actions"><button class="btn btn-ghost btn-sm" data-bal="${u.id}" data-name="${esc(u.name)}" title="Balansni o'zgartirish">${icon('wallet')}</button><button class="btn btn-ghost btn-sm" data-pro="${u.id}" data-name="${esc(u.name)}" title="PRO berish">${icon('crown')}</button>${u.id === S.me.id ? '' : `
           <button class="btn btn-ghost btn-sm" data-block="${u.id}" data-v="${!u.is_blocked}" title="${u.is_blocked ? 'Blokdan chiqarish' : 'Bloklash'}">${icon(u.is_blocked ? 'okc' : 'block')}</button>
           <button class="btn btn-ghost btn-sm" data-pw="${u.id}" data-email="${esc(u.email)}" title="Parolni tiklash">${icon('key')}</button>
           <button class="btn btn-danger btn-sm" data-del="${u.id}" data-email="${esc(u.email)}" title="O'chirish">${icon('trash')}</button>`}</div></td></tr>`).join('')}</tbody></table>`
       : '<div class="empty">Foydalanuvchi topilmadi</div>';
     $$('[data-role]').forEach((s) => s.onchange = async () => { try { await api('/admin/users/' + s.dataset.role, { method: 'PATCH', body: { role: s.value } }); toast('Rol o\'zgartirildi'); } catch (e) { toast(e.message, 'err'); load(); } });
     $$('[data-block]').forEach((b) => b.onclick = async () => { try { await api('/admin/users/' + b.dataset.block, { method: 'PATCH', body: { is_blocked: b.dataset.v === 'true' } }); toast(b.dataset.v === 'true' ? 'Foydalanuvchi bloklandi' : 'Blokdan chiqarildi'); load(); } catch (e) { toast(e.message, 'err'); } });
+    $$('[data-bal]').forEach((b) => b.onclick = () => modal({
+      title: `${icon('wallet')} Balans: ${esc(b.dataset.name)}`,
+      body: `<div class="field"><label>Summa (so'm)</label><input class="input" id="ba-amount" type="number" placeholder="50000 — qo'shish, -20000 — ayirish"></div>
+        <div class="field"><label>Izoh</label><input class="input" id="ba-note" placeholder="Masalan: naqd to'lov, bonus"></div>`,
+      foot: `<button class="btn btn-ghost" data-close>Bekor</button><button class="btn btn-primary" id="ba-save">Saqlash</button>`,
+      onMount: (m, close) => $('#ba-save', m).onclick = async () => { try { const r = await api(`/admin/users/${b.dataset.bal}/balance`, { method: 'POST', body: { amount: $('#ba-amount').value, note: $('#ba-note').value } }); close(); toast(`Yangi balans: ${fmtSom(r.balance)}`); load(); if (+b.dataset.bal === S.me.id) refreshMe(); } catch (e) { toast(e.message, 'err'); } },
+    }));
+    $$('[data-pro]').forEach((b) => b.onclick = () => modal({
+      title: `${icon('crown')} PRO: ${esc(b.dataset.name)}`,
+      body: `<div class="field"><label>Necha kun qo'shilsin</label><input class="input" id="pr-days" type="number" min="0" value="30"><span class="small muted">0 — PRO'ni o'chirish</span></div>`,
+      foot: `<button class="btn btn-ghost" data-close>Bekor</button><button class="btn btn-primary" id="pr-save">Saqlash</button>`,
+      onMount: (m, close) => $('#pr-save', m).onclick = async () => { try { const r = await api(`/admin/users/${b.dataset.pro}/pro`, { method: 'POST', body: { days: $('#pr-days').value } }); close(); toast(r.pro_until ? `PRO ${fmtDate(r.pro_until)} gacha` : 'PRO o\'chirildi'); load(); } catch (e) { toast(e.message, 'err'); } },
+    }));
     $$('[data-pw]').forEach((b) => b.onclick = () => modal({
       title: 'Parolni tiklash', body: `<p class="muted" style="margin:0">${b.dataset.email} uchun yangi parol</p><div class="field"><label>Yangi parol</label><input class="input" id="npw" type="text" minlength="6"></div>`,
       foot: `<button class="btn btn-ghost" data-close>Bekor</button><button class="btn btn-primary" id="spw">Saqlash</button>`,
@@ -1507,6 +1739,7 @@ const ROUTES = [
   [/^\/my$/, (m, p) => pageMy(p), ['shipper', 'carrier', 'admin']],
   [/^\/offers$/, (m, p) => pageOffers(p), ['shipper', 'carrier', 'admin']],
   [/^\/profile$/, () => pageProfile(), ['shipper', 'carrier', 'admin']],
+  [/^\/wallet$/, (m, p) => pageWallet(p), ['shipper', 'carrier', 'admin']],
   [/^\/login$/, (m, p) => pageLogin(p)],
   [/^\/register$/, (m, p) => pageRegister(p)],
   [/^\/admin(?:\/(\w+))?$/, (m, p) => pageAdmin(m[1], p), ['admin']],

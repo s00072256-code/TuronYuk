@@ -27,7 +27,7 @@ async function loadUser(req, res, next) {
   try {
     const p = jwt.verify(t, SECRET);
     const { rows } = await q(
-      'SELECT id,email,name,phone,company,role,is_blocked,created_at FROM users WHERE id=$1',
+      'SELECT id,email,name,phone,company,role,is_blocked,created_at,balance,pro_until FROM users WHERE id=$1',
       [p.id]
     );
     if (rows[0] && !rows[0].is_blocked) req.user = rows[0];

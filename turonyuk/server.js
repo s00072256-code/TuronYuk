@@ -29,6 +29,7 @@ app.get('/api/health', async (req, res) => {
 });
 
 app.use('/api/admin', require('./routes/admin'));
+app.use('/api', require('./routes/payments'));
 app.use('/api', require('./routes/api'));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));
 

@@ -1,4 +1,7 @@
-const { Pool } = require('pg');
+const { Pool, types } = require('pg');
+
+// BIGINT (balans, summalar) JavaScript'da son bo'lib kelsin (qiymatlar xavfsiz oraliqda)
+types.setTypeParser(20, (v) => parseInt(v, 10));
 const bcrypt = require('bcryptjs');
 
 const url = process.env.DATABASE_URL;
@@ -161,6 +164,43 @@ CREATE TABLE IF NOT EXISTS app_settings (
 );
 
 CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
+
+-- To'lovlar: balans, TOP e'lon, PRO obuna
+ALTER TABLE users ADD COLUMN IF NOT EXISTS balance BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS pro_until TIMESTAMPTZ;
+ALTER TABLE cargos ADD COLUMN IF NOT EXISTS top_until TIMESTAMPTZ;
+ALTER TABLE trucks ADD COLUMN IF NOT EXISTS top_until TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS payments (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL CHECK (provider IN ('payme','click')),
+  amount BIGINT NOT NULL,                -- so'mda
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','processing','paid','cancelled')),
+  ext_id TEXT,                           -- Payme/Click tranzaksiya ID
+  ext_state INTEGER,                     -- Payme holati: 1, 2, -1, -2
+  ext_time BIGINT,
+  create_time BIGINT,
+  perform_time BIGINT,
+  cancel_time BIGINT,
+  reason INTEGER,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  paid_at TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_ext ON payments(provider, ext_id) WHERE ext_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_payments_user ON payments(user_id);
+
+CREATE TABLE IF NOT EXISTS transactions (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  amount BIGINT NOT NULL,                -- + kirim, - chiqim (so'm)
+  type TEXT NOT NULL,                    -- topup, top_cargo, top_truck, pro, admin_adjust, refund
+  note TEXT,
+  ref_id INTEGER,
+  balance_after BIGINT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_tx_user ON transactions(user_id);
 CREATE INDEX IF NOT EXISTS idx_cargos_status ON cargos(status);
 CREATE INDEX IF NOT EXISTS idx_cargos_user ON cargos(user_id);
 CREATE INDEX IF NOT EXISTS idx_trucks_status ON trucks(status);

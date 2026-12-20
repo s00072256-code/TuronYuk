@@ -7,6 +7,7 @@ const {
 } = require('../lib/util');
 
 const push = require('../lib/push');
+const billing = require('../lib/billing');
 
 const router = express.Router();
 const upload = multer({
@@ -164,6 +165,9 @@ function listFilters(req, kind) {
 }
 
 function orderBy(sort, a, distSql) {
+  return `(${a}.top_until IS NOT NULL AND ${a}.top_until > now()) DESC, ` + baseOrder(sort, a, distSql);
+}
+function baseOrder(sort, a, distSql) {
   switch (sort) {
     case 'price_asc': return `${a}.price${a === 't' ? '_per_km' : ''} ASC NULLS LAST`;
     case 'price_desc': return `${a}.price${a === 't' ? '_per_km' : ''} DESC NULLS LAST`;
@@ -179,7 +183,7 @@ router.get('/cargos', wrap(async (req, res) => {
   const offset = Math.max(parseInt(req.query.offset) || 0, 0);
   const total = await q(`SELECT count(*)::int AS n FROM cargos c JOIN users u ON u.id=c.user_id ${where}`, p);
   const { rows } = await q(
-    `SELECT c.*, u.name AS owner_name, u.company AS owner_company
+    `SELECT c.*, u.name AS owner_name, u.company AS owner_company, (u.pro_until > now()) AS owner_pro
        ${distSql ? `, round(${distSql}::numeric,1) AS distance_km` : ''}
      FROM cargos c JOIN users u ON u.id=c.user_id ${where}
      ORDER BY ${orderBy(req.query.sort, 'c', distSql)} LIMIT ${limit} OFFSET ${offset}`, p);
@@ -188,7 +192,7 @@ router.get('/cargos', wrap(async (req, res) => {
 
 router.get('/cargos/:id', wrap(async (req, res) => {
   const { rows } = await q(
-    `SELECT c.*, u.name AS owner_name, u.company AS owner_company, u.phone AS owner_phone,
+    `SELECT c.*, u.name AS owner_name, u.company AS owner_company, (u.pro_until > now()) AS owner_pro, u.phone AS owner_phone,
             u.email AS owner_email, u.created_at AS owner_since, u.is_blocked AS owner_blocked
      FROM cargos c JOIN users u ON u.id=c.user_id WHERE c.id=$1`, [+req.params.id || 0]);
   const c = rows[0];
@@ -200,6 +204,8 @@ router.get('/cargos/:id', wrap(async (req, res) => {
 }));
 
 router.post('/cargos', requireRole('shipper', 'admin'), wrap(async (req, res) => {
+  const lim = await billing.checkListingLimit(req.user);
+  if (lim) return res.status(403).json({ error: lim, code: 'LIMIT' });
   const d = pick(req.body, CARGO_FIELDS);
   const err = checkCargo(d, false);
   if (err) return res.status(400).json({ error: err });
@@ -240,6 +246,11 @@ router.patch('/cargos/:id/status', requireAuth, wrap(async (req, res) => {
   const allowed = req.user.role === 'admin' ? ['active', 'closed', 'blocked'] : ['active', 'closed'];
   if (!allowed.includes(s)) return res.status(400).json({ error: 'Noto\'g\'ri holat' });
   if (row.status === 'blocked' && req.user.role !== 'admin') return res.status(403).json({ error: 'E\'lon admin tomonidan bloklangan' });
+  if (s === 'active' && row.status !== 'active' && req.user.role !== 'admin') {
+    const owner = (await q('SELECT id, role, pro_until FROM users WHERE id=$1', [row.user_id])).rows[0];
+    const lim = await billing.checkListingLimit(owner);
+    if (lim) return res.status(403).json({ error: lim, code: 'LIMIT' });
+  }
   await q('UPDATE cargos SET status=$1, updated_at=now() WHERE id=$2', [s, row.id]);
   log(req.user.id, 'cargo_status', `#${row.id} → ${s}`);
   res.json({ ok: true });
@@ -271,7 +282,7 @@ function checkTruck(d) {
   return null;
 }
 
-const TRUCK_SELECT = `t.*, u.name AS owner_name, u.company AS owner_company,
+const TRUCK_SELECT = `t.*, u.name AS owner_name, u.company AS owner_company, (u.pro_until > now()) AS owner_pro,
   (SELECT id FROM truck_images i WHERE i.truck_id=t.id ORDER BY position,id LIMIT 1) AS image_id,
   (SELECT count(*)::int FROM truck_images i WHERE i.truck_id=t.id) AS image_count`;
 
@@ -313,6 +324,8 @@ async function saveImages(truckId, files) {
 }
 
 router.post('/trucks', requireRole('carrier', 'admin'), upload.array('images', 8), wrap(async (req, res) => {
+  const lim = await billing.checkListingLimit(req.user);
+  if (lim) return res.status(403).json({ error: lim, code: 'LIMIT' });
   const d = pick(req.body, TRUCK_FIELDS);
   const err = checkTruck(d);
   if (err) return res.status(400).json({ error: err });
@@ -353,6 +366,11 @@ router.patch('/trucks/:id/status', requireAuth, wrap(async (req, res) => {
   const allowed = req.user.role === 'admin' ? ['active', 'closed', 'blocked'] : ['active', 'closed'];
   if (!allowed.includes(s)) return res.status(400).json({ error: 'Noto\'g\'ri holat' });
   if (row.status === 'blocked' && req.user.role !== 'admin') return res.status(403).json({ error: 'E\'lon admin tomonidan bloklangan' });
+  if (s === 'active' && row.status !== 'active' && req.user.role !== 'admin') {
+    const owner = (await q('SELECT id, role, pro_until FROM users WHERE id=$1', [row.user_id])).rows[0];
+    const lim = await billing.checkListingLimit(owner);
+    if (lim) return res.status(403).json({ error: lim, code: 'LIMIT' });
+  }
   await q('UPDATE trucks SET status=$1, updated_at=now() WHERE id=$2', [s, row.id]);
   log(req.user.id, 'truck_status', `#${row.id} → ${s}`);
   res.json({ ok: true });
@@ -377,6 +395,8 @@ router.get('/images/:id', wrap(async (req, res) => {
 /* ===================== TAKLIFLAR ===================== */
 
 router.post('/offers', requireAuth, wrap(async (req, res) => {
+  const lim = await billing.checkOfferLimit(req.user);
+  if (lim) return res.status(403).json({ error: lim, code: 'LIMIT' });
   const type = req.body.target_type === 'truck' ? 'truck' : 'cargo';
   const targetId = +req.body.target_id || 0;
   const attachId = +req.body.attach_id || null;
