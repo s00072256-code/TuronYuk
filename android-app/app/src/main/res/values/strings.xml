@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TuronYuk</string>
+    <string name="offline_title">Internet aloqasi yo\'q</string>
+    <string name="offline_text">Ulanishni tekshirib, qayta urinib ko\'ring. Server uyg\'onishi uchun 30–60 soniya ketishi mumkin.</string>
+    <string name="retry">Qayta urinish</string>
+    <string name="choose_image">Rasm tanlang</string>
+    <string name="channel_offers">Takliflar</string>
+</resources>

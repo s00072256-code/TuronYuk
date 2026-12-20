@@ -1,0 +1,67 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Sayt manzili: -PsiteUrl=... yoki android-app/site-url.txt fayli
+def siteUrl = (project.findProperty('siteUrl') ?: rootProject.file('site-url.txt').text).toString().trim().replaceAll('/+$', '')
+def vCode = (project.findProperty('versionCode') ?: '1').toString().toInteger()
+
+android {
+    namespace 'uz.turonyuk.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'uz.turonyuk.app'
+        minSdk 24
+        targetSdk 34
+        versionCode vCode
+        versionName "1.0.${vCode}"
+        buildConfigField 'String', 'SITE_URL', "\"${siteUrl}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        release {
+            def ks = System.getenv('TY_KEYSTORE_FILE')
+            if (ks) {
+                // GitHub Secrets orqali berilgan shaxsiy kalit (Play Market uchun)
+                storeFile file(ks)
+                storePassword System.getenv('TY_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('TY_KEY_ALIAS')
+                keyPassword System.getenv('TY_KEY_PASSWORD')
+            } else {
+                // Umumiy kalit: telefonga o'rnatish va yangilash uchun yetarli, Play Market uchun emas
+                storeFile file('turonyuk-shared.keystore')
+                storePassword 'turonyuk'
+                keyAlias 'turonyuk'
+                keyPassword 'turonyuk'
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // Lint ogohlantirishlari APK yig'ishni to'xtatmasin
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.work:work-runtime:2.9.1'
+}

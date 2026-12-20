@@ -1,0 +1,96 @@
+# TuronYuk Android ilovasini (APK) GitHub'ning o'zida bepul yig'adi
+# va "Releases" bo'limiga telefondan yuklab olish uchun joylaydi.
+name: Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      site_url:
+        description: "Sayt manzili (bo'sh qoldirsangiz android-app/site-url.txt dan olinadi)"
+        required: false
+        default: ""
+  push:
+    paths:
+      - "android-app/**"
+      - ".github/workflows/android-apk.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Shaxsiy imzo kaliti (ixtiyoriy, Play Market uchun)
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "TY_KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+            echo "TY_KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+            echo "TY_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "TY_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+            echo "Shaxsiy kalit ishlatiladi"
+          else
+            echo "Umumiy kalit ishlatiladi (telefonga o'rnatish uchun yetarli)"
+          fi
+
+      - name: APK yig'ish
+        working-directory: android-app
+        env:
+          INPUT_URL: ${{ github.event.inputs.site_url }}
+        run: |
+          URL="${INPUT_URL:-$(cat site-url.txt)}"
+          URL="$(printf '%s' "$URL" | tr -d '[:space:]')"
+          URL="${URL%/}"
+          case "$URL" in
+            https://*) ;;
+            *) echo "::error::Sayt manzili https:// bilan boshlanishi kerak. Hozirgi qiymat: '$URL'"; exit 1 ;;
+          esac
+          case "$URL" in
+            *SIZNING-SAYT*) echo "::error::android-app/site-url.txt fayliga o'z saytingiz manzilini yozing (masalan https://turonyuk.onrender.com)"; exit 1 ;;
+          esac
+          echo "Sayt: $URL"
+          gradle assembleRelease --no-daemon --stacktrace -PsiteUrl="$URL" -PversionCode=${{ github.run_number }}
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk out/TuronYuk.apk
+          ls -la out
+
+      - name: APK'ni saqlash (Actions → Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: TuronYuk-apk
+          path: android-app/out/TuronYuk.apk
+
+      - name: Releases'ga joylash (telefondan yuklab olish uchun)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-v${{ github.run_number }}
+          name: TuronYuk Android 1.0.${{ github.run_number }}
+          make_latest: true
+          files: android-app/out/TuronYuk.apk
+          body: |
+            📱 **TuronYuk Android ilovasi**
+
+            1. Telefoningizda pastdagi **TuronYuk.apk** faylini bosib yuklab oling.
+            2. Yuklangan faylni oching → **O'rnatish**.
+            3. Telefon "noma'lum manbalar"dan o'rnatishga ruxsat so'rasa — ruxsat bering.
+
+            Yangi versiyani shu tarzda eski ilova ustiga o'rnatsangiz bo'ladi — ma'lumotlar saqlanib qoladi.
