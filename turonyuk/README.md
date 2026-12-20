@@ -1,0 +1,88 @@
+# TuronYuk 🚚
+
+**Yukga moshina, moshinaga yuk** — yuk egalari va yuk tashuvchilarni xarita orqali bog'laydigan platforma.
+
+## Imkoniyatlar
+
+**Rollar**
+| Rol | Nima qila oladi |
+|---|---|
+| **Yuk egasi** (shipper) | Yuk e'lon qiladi (vazn, hajm, uzunlik/eni/balandlik, kuzov turi, marshrut, narx...), xaritadan moshina topadi, moshinalarga taklif yuboradi |
+| **Moshina egasi** (carrier) | Moshina qo'shadi (xarakteristika + 8 tagacha rasm + joylashuv), xaritadan yuk topadi, yuklarga taklif yuboradi |
+| **Administrator** | Hamma narsani boshqaradi: statistika, foydalanuvchilar (rol, bloklash, parol tiklash, o'chirish, yangi admin yaratish), barcha e'lonlarni bloklash/tahrirlash/o'chirish, takliflar, faollik jurnali |
+
+**Boshqa**
+- Email + parol bilan kirish (xavfsiz httpOnly cookie, bcrypt)
+- Interaktiv xarita (OpenStreetMap — API kalit kerak emas): klaster markerlar, radius bo'yicha qidiruv, "Yaqinimda" tugmasi
+- Yuk sahifasida haqiqiy yo'l marshruti va masofa (OSRM)
+- Manzilni yozib qidirish yoki xaritada bosib belgilash
+- Takliflar tizimi: taklif qabul qilinganda telefon/email ochiladi
+- Ro'yxatdan o'tmaganlarga telefon raqam yashiriladi
+- Mobil telefonga moslashgan dizayn
+
+**Texnologiyalar:** Node.js + Express, PostgreSQL (Neon), vanilla JS, Leaflet.
+
+---
+
+## Render + Neon'ga joylash (qadamma-qadam)
+
+### 1. Neon bazasini yaratish
+1. https://neon.tech saytida ro'yxatdan o'ting → **New Project**.
+2. Region sifatida sizga yaqinini tanlang (masalan, Frankfurt — `eu-central-1`).
+3. **Dashboard → Connect** tugmasini bosing, **Pooled connection** yoqilgan holda connection string'ni nusxalang. U shunday ko'rinadi:
+   ```
+   postgresql://neondb_owner:xxxx@ep-xxxx-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require
+   ```
+   Jadvallarni yaratish shart emas — sayt birinchi ishga tushganda o'zi yaratadi.
+
+### 2. Kodni GitHub'ga yuklash
+1. GitHub'da yangi repository oching (masalan `turonyuk`).
+2. Shu papkadagi barcha fayllarni yuklang (`node_modules` papkasisiz).
+   ```bash
+   git init && git add . && git commit -m "TuronYuk"
+   git branch -M main
+   git remote add origin https://github.com/SIZNING_LOGIN/turonyuk.git
+   git push -u origin main
+   ```
+
+### 3. Render'da ishga tushirish
+1. https://render.com → **New → Blueprint** → GitHub repository'ni tanlang (`render.yaml` avtomatik o'qiladi).
+   *(Yoki **New → Web Service**: Build command `npm install`, Start command `npm start`.)*
+2. Environment o'zgaruvchilarini kiriting:
+   | Nomi | Qiymati |
+   |---|---|
+   | `DATABASE_URL` | Neon'dan nusxalangan satr |
+   | `ADMIN_EMAIL` | admin emailingiz, masalan `admin@turonyuk.uz` |
+   | `ADMIN_PASSWORD` | kuchli parol |
+   | `JWT_SECRET` | Blueprint o'zi yaratadi (qo'lda bo'lsa — uzun tasodifiy satr) |
+   | `NODE_ENV` | `production` |
+3. **Deploy** tugmasini bosing. Bir necha daqiqadan so'ng sayt `https://turonyuk.onrender.com` kabi manzilda ochiladi.
+4. Saytga `ADMIN_EMAIL` / `ADMIN_PASSWORD` bilan kiring → yuqori menyuda **Admin panel** paydo bo'ladi.
+
+> Admin parolini unutib qo'ysangiz: Render'da `ADMIN_PASSWORD` ni yangilang, `ADMIN_RESET=true` qo'shing va qayta deploy qiling. Keyin `ADMIN_RESET` ni olib tashlang.
+
+### Eslatmalar
+- Render'ning bepul tarifida sayt bir muddat ishlatilmasa "uxlab qoladi" — keyingi birinchi ochilish biroz sekin bo'ladi. Pullik tarifda bu muammo yo'q.
+- Moshina rasmlari Neon bazasida saqlanadi (har biri brauzerda avtomatik siqiladi). Bepul Neon tarifida joy cheklangan — rasmlar ko'payganda Neon tarifini tekshiring.
+- Xarita va manzil qidiruv OpenStreetMap'ning bepul xizmatlaridan foydalanadi. Juda katta trafik bo'lsa, pullik plitka/geokod provayderiga o'tish mumkin.
+
+---
+
+## Kompyuterda ishga tushirish
+
+```bash
+npm install
+cp .env.example .env     # DATABASE_URL va admin ma'lumotlarini yozing
+npm start                # http://localhost:3000
+```
+
+## Tuzilma
+```
+server.js          — Express server
+db.js              — PostgreSQL ulanish, jadvallar, admin yaratish
+lib/util.js        — autentifikatsiya, rollar, validatsiya
+routes/api.js      — auth, yuklar, moshinalar, rasmlar, takliflar, geokod
+routes/admin.js    — admin API
+public/            — frontend (index.html, css/style.css, js/app.js)
+render.yaml        — Render Blueprint
+```
