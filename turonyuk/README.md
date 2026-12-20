@@ -20,7 +20,27 @@
 - Ro'yxatdan o'tmaganlarga telefon raqam yashiriladi
 - Mobil telefonga moslashgan dizayn
 
-**Texnologiyalar:** Node.js + Express, PostgreSQL (Neon), vanilla JS, Leaflet.
+**Mobil ilova (PWA)**
+- Android, iPhone va kompyuterga ilova sifatida o'rnatiladi (Play Market/App Store shart emas)
+- Pastki menyu, to'liq ekranli rejim, internet bo'lmasa ham ilova ochiladi
+- **Push bildirishnomalar:** yangi taklif kelganda, taklif qabul/rad qilinganda telefonga xabar keladi
+- **GPS:** moshina tahririda "avtomatik yangilash" belgilansa, ilova ochilganda moshina joylashuvi o'zi yangilanadi
+- **Kamera:** moshina rasmini to'g'ridan-to'g'ri kameradan olish
+
+**Texnologiyalar:** Node.js + Express, PostgreSQL (Neon), vanilla JS, Leaflet, Web Push.
+
+---
+
+## 📱 Mobil ilovani o'rnatish (foydalanuvchilar uchun)
+
+**Android (Chrome):** saytni oching → "Ilovani o'rnatish" tugmasi (bosh sahifa yoki profil) → **O'rnatish**. Yoki ⋮ menyu → "Ilovani o'rnatish".
+
+**iPhone (Safari):** saytni oching → pastdagi **Ulashish** tugmasi → **"На экран «Домой»" / "Add to Home Screen"** → **Qo'shish**.
+iPhone'da bildirishnomalar faqat shu tarzda o'rnatilgan ilovada ishlaydi (iOS 16.4 va undan yangi).
+
+**Bildirishnomani yoqish:** ilovada **Profil → Bildirishnomalar → Yoqish** (yoki "Takliflar" sahifasidagi sariq banner). "Sinash" tugmasi bilan tekshirib ko'ring.
+
+> Push uchun maxfiy kalitlar (VAPID) birinchi ishga tushishda **avtomatik yaratilib Neon bazasida saqlanadi** — hech narsa sozlash shart emas. Xohlasangiz o'zingiz `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` env o'zgaruvchilarini berishingiz mumkin.
 
 ---
 

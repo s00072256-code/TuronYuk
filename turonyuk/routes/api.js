@@ -6,6 +6,8 @@ const {
   COOKIE, setAuthCookie, requireAuth, requireRole, pick, validCoord, haversineSql, wrap, rateLimit,
 } = require('../lib/util');
 
+const push = require('../lib/push');
+
 const router = express.Router();
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -257,7 +259,7 @@ const TRUCK_FIELDS = {
   brand: 's80', model: 's80', year: 'i', plate: 's20', body_type: 's60', capacity_t: 'n',
   volume_m3: 'n', length_m: 'n', width_m: 'n', height_m: 'n', location_address: 's300',
   lat: 'c', lng: 'c', available_from: 'd', preferred_routes: 's500', price_per_km: 'n',
-  currency: 's10', has_gps: 'b', has_insurance: 'b', description: 's3000', contact_phone: 's40',
+  currency: 's10', has_gps: 'b', has_insurance: 'b', auto_location: 'b', description: 's3000', contact_phone: 's40',
 };
 
 function checkTruck(d) {
@@ -382,7 +384,8 @@ router.post('/offers', requireAuth, wrap(async (req, res) => {
   const price = parseFloat(req.body.price); const currency = String(req.body.currency || 'UZS').slice(0, 10);
 
   const table = type === 'cargo' ? 'cargos' : 'trucks';
-  const { rows } = await q(`SELECT id,user_id,status FROM ${table} WHERE id=$1`, [targetId]);
+  const label = type === 'cargo' ? 'title' : `brand || ' ' || coalesce(model,'')`;
+  const { rows } = await q(`SELECT id,user_id,status,${label} AS label FROM ${table} WHERE id=$1`, [targetId]);
   const target = rows[0];
   if (!target || target.status !== 'active') return res.status(404).json({ error: 'E\'lon topilmadi yoki faol emas' });
   if (target.user_id === req.user.id) return res.status(400).json({ error: 'O\'z e\'loningizga taklif yubora olmaysiz' });
@@ -405,6 +408,11 @@ router.post('/offers', requireAuth, wrap(async (req, res) => {
      VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
     [req.user.id, target.user_id, cargoId, truckId, type, message || null, isFinite(price) ? price : null, currency]);
   log(req.user.id, 'offer_create', `${type} #${targetId}`);
+  push.sendToUser(target.user_id, {
+    title: 'Yangi taklif 📩',
+    body: `${req.user.name}: ${target.label}${isFinite(price) ? ` — ${price.toLocaleString('ru-RU')} ${currency}` : ''}`,
+    url: '/#/offers', tag: 'offer-' + r.rows[0].id,
+  });
   res.json(r.rows[0]);
 }));
 
@@ -436,12 +444,62 @@ router.patch('/offers/:id', requireAuth, wrap(async (req, res) => {
   const { rows } = await q('UPDATE offers SET status=$1 WHERE id=$2 AND receiver_id=$3 RETURNING *', [s, +req.params.id || 0, req.user.id]);
   if (!rows[0]) return res.status(404).json({ error: 'Taklif topilmadi' });
   log(req.user.id, 'offer_' + s, `#${rows[0].id}`);
+  push.sendToUser(rows[0].sender_id, {
+    title: s === 'accepted' ? 'Taklifingiz qabul qilindi ✅' : 'Taklifingiz rad etildi',
+    body: s === 'accepted' ? `${req.user.name} taklifingizni qabul qildi. Aloqa ma'lumotlari ochildi.` : `${req.user.name} taklifingizni rad etdi.`,
+    url: '/#/offers?box=sent', tag: 'offer-' + rows[0].id,
+  });
   res.json(rows[0]);
 }));
 
 router.delete('/offers/:id', requireAuth, wrap(async (req, res) => {
   await q(`DELETE FROM offers WHERE id=$1 AND sender_id=$2 AND status='pending'`, [+req.params.id || 0, req.user.id]);
   res.json({ ok: true });
+}));
+
+/* ===================== PUSH OBUNA ===================== */
+
+router.get('/push/key', (req, res) => res.json({ key: push.getPublicKey() }));
+
+router.post('/push/subscribe', requireAuth, wrap(async (req, res) => {
+  const s = req.body || {};
+  const endpoint = String(s.endpoint || '');
+  const p256dh = s.keys && String(s.keys.p256dh || '');
+  const auth = s.keys && String(s.keys.auth || '');
+  if (!/^https:\/\//.test(endpoint) || !p256dh || !auth) return res.status(400).json({ error: 'Obuna ma\'lumoti noto\'g\'ri' });
+  await q(`INSERT INTO push_subscriptions(user_id,endpoint,p256dh,auth) VALUES($1,$2,$3,$4)
+           ON CONFLICT (endpoint) DO UPDATE SET user_id=EXCLUDED.user_id, p256dh=EXCLUDED.p256dh, auth=EXCLUDED.auth`,
+    [req.user.id, endpoint.slice(0, 1000), p256dh.slice(0, 200), auth.slice(0, 100)]);
+  res.json({ ok: true });
+}));
+
+router.post('/push/unsubscribe', wrap(async (req, res) => {
+  if (req.body && req.body.endpoint) await q('DELETE FROM push_subscriptions WHERE endpoint=$1', [String(req.body.endpoint)]);
+  res.json({ ok: true });
+}));
+
+router.post('/push/test', requireAuth, wrap(async (req, res) => {
+  await push.sendToUser(req.user.id, { title: 'TuronYuk', body: 'Bildirishnomalar ishlayapti! 🎉', url: '/#/offers' });
+  res.json({ ok: true });
+}));
+
+/* ===================== MOSHINA JOYLASHUVINI AVTOMATIK YANGILASH ===================== */
+
+router.post('/trucks/location', requireRole('carrier', 'admin'), wrap(async (req, res) => {
+  const lat = parseFloat(req.body.lat), lng = parseFloat(req.body.lng);
+  if (!validCoord(lat, lng)) return res.status(400).json({ error: 'Koordinata noto\'g\'ri' });
+  const { rows } = await q('SELECT id FROM trucks WHERE user_id=$1 AND auto_location=true AND status<>\'blocked\'', [req.user.id]);
+  if (!rows.length) return res.json({ updated: 0 });
+  let address = null;
+  try {
+    const d = await nominatim(`/reverse?format=json&zoom=12&lat=${lat.toFixed(4)}&lon=${lng.toFixed(4)}`);
+    address = d.display_name || null;
+  } catch (e) { /* manzil topilmasa koordinatalarni yozamiz */ }
+  const r = await q(
+    `UPDATE trucks SET lat=$2, lng=$3, location_address=coalesce($4, location_address), location_updated_at=now(), updated_at=now()
+     WHERE user_id=$1 AND auto_location=true AND status<>'blocked' RETURNING id`,
+    [req.user.id, lat, lng, address ? address.slice(0, 300) : null]);
+  res.json({ updated: r.rowCount, address });
 }));
 
 /* ===================== GEOKODLASH (OpenStreetMap Nominatim) ===================== */

@@ -57,6 +57,12 @@ const ICONS = {
   nav: '<path d="m3 11 19-9-9 19-2-8-8-2z"/>',
   block: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
   key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/>',
+  home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
+  bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+  phoneapp: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+  share: '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/>',
   refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
 };
 const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24">${ICONS[n] || ''}</svg>`;
@@ -187,6 +193,113 @@ async function drawRoute(map, a, b, layer) {
   return { km: haversine(a[0], a[1], b[0], b[1]) * 1.25, h: null, real: false };
 }
 
+/* ===================== MOBIL ILOVA (PWA) ===================== */
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; updateInstallUi(); });
+window.addEventListener('appinstalled', () => { installEvt = null; updateInstallUi(); toast('TuronYuk ilovasi o\'rnatildi!'); });
+const canInstall = () => !isStandalone() && (!!installEvt || isIOS());
+function updateInstallUi() { $$('[data-install]').forEach((el) => el.classList.toggle('hidden', !canInstall())); }
+
+async function installApp() {
+  if (installEvt) {
+    installEvt.prompt();
+    const r = await installEvt.userChoice;
+    if (r.outcome === 'accepted') installEvt = null;
+    updateInstallUi();
+    return;
+  }
+  if (isStandalone()) return toast('Ilova allaqachon o\'rnatilgan');
+  const ios = isIOS();
+  modal({
+    title: `${icon('phoneapp')} Ilovani o'rnatish`,
+    body: ios
+      ? `<p style="margin:0">iPhone / iPad'da <b>Safari</b> brauzerida:</p>
+        <ol class="install-steps"><li>Pastdagi <b>Ulashish</b> ${icon('share')} tugmasini bosing</li>
+        <li><b>"На экран «Домой»" / "Add to Home Screen"</b> ni tanlang</li><li><b>Qo'shish</b> ni bosing</li></ol>
+        <p class="small muted" style="margin:0">Bildirishnomalar iPhone'da faqat ilova bosh ekranga o'rnatilgandan keyin ishlaydi (iOS 16.4+).</p>`
+      : `<p style="margin:0">Android'da <b>Chrome</b> brauzerida:</p>
+        <ol class="install-steps"><li>Yuqori o'ngdagi <b>⋮</b> menyuni oching</li>
+        <li><b>"Ilovani o'rnatish"</b> yoki <b>"Bosh ekranga qo'shish"</b> ni tanlang</li><li><b>O'rnatish</b> ni bosing</li></ol>
+        <p class="small muted" style="margin:0">Kompyuterda: manzil satridagi ${icon('download')} belgisini bosing.</p>`,
+    foot: '<button class="btn btn-dark" data-close>Tushunarli</button>',
+  });
+}
+
+// --- Push bildirishnomalar
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+function b64ToU8(b) { const pad = '='.repeat((4 - (b.length % 4)) % 4); const raw = atob((b + pad).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); }
+async function getPushSub() { if (!pushSupported()) return null; const reg = await navigator.serviceWorker.ready; return reg.pushManager.getSubscription(); }
+async function pushEnabled() { try { return pushSupported() && Notification.permission === 'granted' && !!(await getPushSub()); } catch (e) { return false; } }
+async function enablePush() {
+  if (!pushSupported()) {
+    if (isIOS() && !isStandalone()) throw new Error('iPhone\'da bildirishnoma olish uchun avval ilovani bosh ekranga o\'rnating');
+    throw new Error('Brauzeringiz bildirishnomalarni qo\'llab-quvvatlamaydi');
+  }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error('Ruxsat berilmadi. Brauzer sozlamalaridan bildirishnomalarga ruxsat bering.');
+  const { key } = await api('/push/key');
+  if (!key) throw new Error('Serverda bildirishnomalar sozlanmagan');
+  const reg = await navigator.serviceWorker.ready;
+  const old = await reg.pushManager.getSubscription();
+  if (old) await old.unsubscribe();
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(key) });
+  await api('/push/subscribe', { method: 'POST', body: sub.toJSON() });
+}
+async function disablePush() {
+  const sub = await getPushSub();
+  if (sub) { await api('/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } }).catch(() => {}); await sub.unsubscribe(); }
+}
+async function syncPush() {
+  try {
+    if (!S.me || !pushSupported() || Notification.permission !== 'granted') return;
+    const sub = await getPushSub();
+    if (sub) await api('/push/subscribe', { method: 'POST', body: sub.toJSON() });
+  } catch (e) { /* */ }
+}
+
+// --- Moshina joylashuvini GPS orqali avtomatik yangilash
+async function autoLocate(force) {
+  if (!S.me || !['carrier', 'admin'].includes(S.me.role) || !navigator.geolocation) return null;
+  if (!force) {
+    let last = 0; try { last = +localStorage.getItem('ty_loc_ts') || 0; } catch (e) { /* */ }
+    if (Date.now() - last < 10 * 60 * 1000) return null; // 10 daqiqada bir martadan ko'p emas
+    if (!navigator.permissions) return null;
+    try { const st = await navigator.permissions.query({ name: 'geolocation' }); if (st.state !== 'granted') return null; } catch (e) { return null; }
+  }
+  return new Promise((resolve) => navigator.geolocation.getCurrentPosition(async (p) => {
+    try { localStorage.setItem('ty_loc_ts', String(Date.now())); } catch (e) { /* */ }
+    try {
+      const r = await api('/trucks/location', { method: 'POST', body: { lat: p.coords.latitude, lng: p.coords.longitude } });
+      if (r.updated) toast(`${r.updated} ta moshina joylashuvi yangilandi`);
+      else if (force) toast('Avtomatik yangilash yoqilgan moshina yo\'q — moshina tahririda belgilang', 'err');
+      resolve(r);
+    } catch (e) { if (force) toast(e.message, 'err'); resolve(null); }
+  }, () => { if (force) toast('Joylashuvni aniqlab bo\'lmadi. GPS va ruxsatni tekshiring.', 'err'); resolve(null); },
+  { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }));
+}
+
+// --- Mobil pastki menyu
+function renderBottomNav() {
+  let el = $('#bottomnav');
+  if (!el) { el = document.createElement('nav'); el.id = 'bottomnav'; el.className = 'bottom-nav'; document.body.appendChild(el); }
+  const path = (location.hash.slice(1) || '/').split('?')[0];
+  const me = S.me;
+  const it = (href, ic, label, badge) => {
+    const act = href === '/' ? path === '/' : path.startsWith(href);
+    return `<a href="#${href}" class="${act ? 'active' : ''}">${icon(ic)}${badge ? `<span class="badge-dot">${badge}</span>` : ''}<span>${label}</span></a>`;
+  };
+  if (!me) {
+    el.innerHTML = it('/', 'home', 'Bosh') + it('/map', 'map', 'Xarita') + it('/cargos', 'box', 'Yuklar') + it('/trucks', 'truck', 'Moshinalar') + it('/login', 'user', 'Kirish');
+  } else {
+    const fab = me.role === 'carrier' ? ['/new/truck', 'plus', 'Moshina'] : me.role === 'shipper' ? ['/new/cargo', 'plus', 'Yuk'] : ['/admin', 'shield', 'Admin'];
+    el.innerHTML = it('/', 'home', 'Bosh') + it('/map', 'map', 'Xarita')
+      + `<a href="#${fab[0]}" class="fab-wrap"><span class="fab">${icon(fab[1])}</span><span>${fab[2]}</span></a>`
+      + it('/offers', 'inbox', 'Takliflar', S.unread) + it('/profile', 'user', 'Profil');
+  }
+}
+
 /* ===================== Header / Footer ===================== */
 function renderHeader() {
   const path = (location.hash.slice(1) || '/').split('?')[0];
@@ -215,17 +328,20 @@ function renderHeader() {
             <a href="#/my">${icon('list')} Mening e'lonlarim</a>
             <a href="#/offers">${icon('inbox')} Takliflar</a>
             <a href="#/profile">${icon('user')} Profil</a>
+            <button data-install class="hidden" onclick="installApp()">${icon('download')} Ilovani o'rnatish</button>
             ${me.role === 'admin' ? `<a href="#/admin">${icon('shield')} Admin panel</a>` : ''}
             <button class="danger" id="logout">${icon('logout')} Chiqish</button>
           </div>
         </div>`
-    : `<a class="btn btn-light btn-sm" href="#/login">Kirish</a><a class="btn btn-primary btn-sm hide-xs" href="#/register">Ro'yxatdan o'tish</a>`}
+    : `<button class="icon-btn hidden" data-install title="Ilovani o'rnatish" onclick="installApp()">${icon('download')}</button><a class="btn btn-light btn-sm" href="#/login">Kirish</a><a class="btn btn-primary btn-sm hide-xs" href="#/register">Ro'yxatdan o'tish</a>`}
       <button class="icon-btn burger" id="burger">${icon('menu')}</button>
     </div></div>`;
   $('#burger').onclick = () => $('#nav').classList.toggle('open');
+  updateInstallUi();
+  renderBottomNav();
   if (me) {
     $('#um-btn').onclick = (e) => { e.stopPropagation(); $('#um').classList.toggle('open'); };
-    $('#logout').onclick = async () => { await api('/auth/logout', { method: 'POST' }); S.me = null; toast('Tizimdan chiqdingiz'); go('/'); renderHeader(); };
+    $('#logout').onclick = async () => { await disablePush().catch(() => {}); await api('/auth/logout', { method: 'POST' }); S.me = null; toast('Tizimdan chiqdingiz'); go('/'); renderHeader(); };
   }
 }
 document.addEventListener('click', () => { const d = $('#um'); if (d) d.classList.remove('open'); });
@@ -399,6 +515,22 @@ async function pageHome() {
       <div class="card feature"><div class="ic ic-rose">${icon('shield')}</div><h4>Nazorat ostida</h4><p>Barcha e'lonlar va foydalanuvchilar administrator tomonidan tekshiriladi.</p></div>
       <div class="card feature"><div class="ic ic-teal">${icon('nav')}</div><h4>Yaqin atrofdagilar</h4><p>Joylashuvingiz bo'yicha radius ichida qidiring — bo'sh yurishni kamaytiring.</p></div>
       <div class="card feature"><div class="ic ic-amber">${icon('zap')}</div><h4>Bepul va oson</h4><p>Ro'yxatdan o'tish va e'lon joylash mutlaqo bepul. Telefon va kompyuterda qulay.</p></div>
+    </div>
+  </div></section>
+
+  <section class="section" style="padding-top:10px"><div class="container">
+    <div class="card app-promo">
+      <div class="app-icon"><img src="/icons/icon-192.png" alt="TuronYuk"></div>
+      <div style="flex:1;min-width:240px"><div class="eyebrow">Mobil ilova</div><h2 style="font-size:28px">TuronYuk telefoningizda</h2>
+        <div class="app-feats">
+          <span>${icon('bell')} Yangi taklif kelsa darhol bildirishnoma</span>
+          <span>${icon('nav')} Moshina joylashuvi GPS orqali avtomatik yangilanadi</span>
+          <span>${icon('camera')} Moshina rasmini to'g'ridan-to'g'ri kameradan yuklash</span>
+        </div></div>
+      <div class="grid" style="gap:8px;min-width:220px">
+        ${isStandalone() ? `<span class="pill ok" style="justify-content:center;padding:10px">${icon('check')} Ilova o'rnatilgan</span>` : `<button class="btn btn-primary btn-lg" onclick="installApp()">${icon('download')} Ilovani o'rnatish</button>`}
+        <span class="small muted" style="text-align:center">Android · iPhone · Kompyuter — bepul</span>
+      </div>
     </div>
   </div></section>
 
@@ -935,14 +1067,21 @@ async function pageTruckForm(id) {
       <div class="card form-section"><h3><span class="n">3</span> Joylashuv va yo'nalish</h3>
         <div class="grid g2">
           <div class="span2">${pickerHtml('pk-loc', 'Moshina hozir qayerda', { addr: 'location_address', lat: 'lat', lng: 'lng' }, { addr: t.location_address, lat: t.lat, lng: t.lng })}</div>
+          <label class="check span2 auto-loc"><input type="checkbox" name="auto_location" ${t.auto_location ? 'checked' : ''}>
+            <span>${icon('nav')} <b>Ilovani ochganimda joylashuvni GPS orqali avtomatik yangilash</b><br><span class="small muted">Har safar ilovani ochganingizda (10 daqiqada bir marta) moshina xaritadagi joyi o'zi yangilanadi${t.location_updated_at ? ` · oxirgi: ${timeAgo(t.location_updated_at)}` : ''}</span></span></label>
           <div class="field"><label>Qachondan bo'sh</label><input class="input" type="date" name="available_from" value="${isoDate(t.available_from)}"></div>
           <div class="field"><label>Afzal yo'nalishlar</label><input class="input" name="preferred_routes" value="${esc(t.preferred_routes || '')}" placeholder="Toshkent — Moskva, O'zbekiston bo'ylab..."></div>
         </div></div>
 
       <div class="card form-section"><h3><span class="n">4</span> Rasmlar <span class="muted small" style="font-weight:600">(8 tagacha)</span></h3>
-        <label class="uploader" for="imgs"><div class="ic ic-teal" style="width:52px;height:52px;border-radius:14px;display:grid;place-items:center;margin:0 auto 10px">${icon('image')}</div>
-          <b>Rasmlarni tanlang</b><div class="small muted">JPG, PNG yoki WEBP · avtomatik siqiladi</div></label>
-        <input type="file" id="imgs" accept="image/jpeg,image/png,image/webp" multiple hidden>
+        <div class="upload-btns">
+          <label class="uploader" for="cam"><div class="ic ic-amber" style="width:52px;height:52px;border-radius:14px;display:grid;place-items:center;margin:0 auto 10px">${icon('camera')}</div>
+            <b>Kameradan rasmga olish</b><div class="small muted">Telefon kamerasi ochiladi</div></label>
+          <label class="uploader" for="imgs"><div class="ic ic-teal" style="width:52px;height:52px;border-radius:14px;display:grid;place-items:center;margin:0 auto 10px">${icon('image')}</div>
+            <b>Galereyadan tanlash</b><div class="small muted">Bir nechtasini birdan · avtomatik siqiladi</div></label>
+        </div>
+        <input type="file" id="cam" accept="image/*" capture="environment" hidden>
+        <input type="file" id="imgs" accept="image/*" multiple hidden>
         <div class="previews" id="pv"></div>
       </div>
 
@@ -967,8 +1106,9 @@ async function pageTruckForm(id) {
     $$('[data-new]').forEach((b) => b.onclick = () => { URL.revokeObjectURL(newFiles[+b.dataset.new].url); newFiles.splice(+b.dataset.new, 1); renderPv(); });
   };
   renderPv();
-  $('#imgs').onchange = async (e) => {
+  $('#imgs').onchange = $('#cam').onchange = async (e) => {
     for (const f of e.target.files) {
+      if (!/^image\//.test(f.type)) continue;
       if (t.images.filter((i) => !removed.has(i)).length + newFiles.length >= 8) { toast('Ko\'pi bilan 8 ta rasm', 'err'); break; }
       const blob = await resizeImage(f);
       newFiles.push({ blob, url: URL.createObjectURL(blob) });
@@ -1000,11 +1140,13 @@ async function pageMy(params) {
   $('#app').innerHTML = `
   <div class="page-head"><div class="container"><div class="row wrap" style="justify-content:space-between">
     <div><h1>Mening e'lonlarim</h1><p>E'lonlaringizni boshqaring, yoping yoki tahrirlang</p></div>
-    <a class="btn btn-primary" href="#/new/${tab}">${icon('plus')} ${tab === 'cargo' ? 'Yuk e\'lon qilish' : 'Moshina qo\'shish'}</a></div></div></div>
+    <div class="row wrap">${tab === 'truck' ? `<button class="btn btn-light" id="locnow">${icon('nav')} Joylashuvni yangilash</button>` : ''}
+    <a class="btn btn-primary" href="#/new/${tab}">${icon('plus')} ${tab === 'cargo' ? 'Yuk e\'lon qilish' : 'Moshina qo\'shish'}</a></div></div></div></div>
   <div class="container page-body">
     ${kinds.length > 1 ? `<div class="card" style="padding:8px;margin-bottom:16px;display:inline-flex"><div class="tabs">${kinds.map((k) => `<a class="tab ${k === tab ? 'active' : ''}" href="#/my?tab=${k}">${icon(k === 'cargo' ? 'box' : 'truck')} ${k === 'cargo' ? 'Yuklarim' : 'Moshinalarim'}</a>`).join('')}</div></div>` : ''}
     <div id="myl">${skeletons(3)}</div>
   </div>`;
+  const ln = $('#locnow'); if (ln) ln.onclick = async () => { setBusy(ln, true, 'GPS...'); const r = await autoLocate(true); setBusy(ln, false); if (r && r.updated) route(); };
   const r = await api(`/${tab}s?mine=1&limit=200`);
   if (!r.items.length) {
     $('#myl').innerHTML = emptyBox('Hali e\'lonlar yo\'q', tab === 'cargo' ? 'Birinchi yukingizni e\'lon qiling va moshina toping.' : 'Moshinangizni qo\'shing va yuk topishni boshlang.',
@@ -1038,8 +1180,20 @@ async function pageOffers(params) {
     <div class="card" style="padding:8px;margin-bottom:16px;display:inline-flex"><div class="tabs">
       <a class="tab ${box === 'inbox' ? 'active' : ''}" href="#/offers">${icon('inbox')} Kelganlar</a>
       <a class="tab ${box === 'sent' ? 'active' : ''}" href="#/offers?box=sent">${icon('send')} Yuborilganlar</a></div></div>
+    <div id="push-nudge"></div>
     <div id="ol" class="grid" style="gap:12px">${skeletons(2)}</div>
   </div>`;
+  pushEnabled().then((on) => {
+    if (on || !$('#push-nudge')) return;
+    const iosNeedsInstall = isIOS() && !isStandalone();
+    if (!iosNeedsInstall && (!pushSupported() || Notification.permission === 'denied')) return;
+    $('#push-nudge').innerHTML = `<div class="card nudge">${icon('bell')}<div style="flex:1"><b>Yangi takliflarni o'tkazib yubormang</b><div class="small muted">${iosNeedsInstall ? 'iPhone\'da bildirishnoma uchun ilovani bosh ekranga o\'rnating' : 'Taklif kelganda telefoningizga darhol xabar keladi'}</div></div>
+      <button class="btn btn-dark btn-sm" id="nudge-btn">${iosNeedsInstall ? 'O\'rnatish' : 'Yoqish'}</button></div>`;
+    $('#nudge-btn').onclick = async () => {
+      if (iosNeedsInstall) return installApp();
+      try { await enablePush(); toast('Bildirishnomalar yoqildi!'); $('#push-nudge').innerHTML = ''; } catch (e) { toast(e.message, 'err'); }
+    };
+  });
   const r = await api('/offers?box=' + box);
   S.unread = box === 'inbox' ? 0 : S.unread; renderHeader();
   if (!r.items.length) { $('#ol').innerHTML = emptyBox('Takliflar yo\'q', box === 'inbox' ? 'Sizga hali taklif kelmagan.' : 'Siz hali taklif yubormagansiz. Xaritadan mos e\'lonni toping!', '<a class="btn btn-dark" href="#/map">Xaritani ochish</a>'); return; }
@@ -1084,7 +1238,37 @@ function pageProfile() {
         <div class="field"><label>Yangi parol</label><input class="input" type="password" name="password" minlength="6" required autocomplete="new-password"></div>
         <div class="field"><label>&nbsp;</label><button class="btn btn-ghost">Parolni yangilash</button></div>
       </form></div>
+    <div class="card card-pad"><h3>${icon('phoneapp')} Mobil ilova</h3>
+      <div class="setting-row"><div><b>${isStandalone() ? 'Ilova o\'rnatilgan ✓' : 'TuronYuk\'ni telefoningizga o\'rnating'}</b><div class="small muted">Bosh ekranda ikonka, to'liq ekranli rejim, tezkor ochilish</div></div>
+        ${isStandalone() ? '' : `<button class="btn btn-primary" onclick="installApp()">${icon('download')} O'rnatish</button>`}</div></div>
+    <div class="card card-pad"><h3>${icon('bell')} Bildirishnomalar</h3>
+      <div class="setting-row"><div><b>Takliflar haqida xabar</b><div class="small muted" id="push-st">Tekshirilmoqda...</div></div>
+        <div class="row"><button class="btn btn-ghost hidden" id="push-test">Sinash</button><button class="btn btn-dark" id="push-btn" disabled>...</button></div></div></div>
+    ${me.role !== 'shipper' ? `<div class="card card-pad"><h3>${icon('nav')} GPS joylashuv</h3>
+      <div class="setting-row"><div><b>Moshina joylashuvini avtomatik yangilash</b><div class="small muted">Moshina tahririda "GPS orqali avtomatik yangilash" belgilangan moshinalar ilova ochilganda o'zi yangilanadi. Brauzerga joylashuv ruxsatini bering.</div></div>
+        <button class="btn btn-ghost" id="loc-now">${icon('locate')} Hozir yangilash</button></div></div>` : ''}
   </div></div>`;
+  const pst = $('#push-st'), pbtn = $('#push-btn'), ptest = $('#push-test');
+  const refreshPush = async () => {
+    const on = await pushEnabled();
+    if (!pushSupported()) {
+      pst.textContent = isIOS() && !isStandalone() ? 'iPhone\'da avval ilovani bosh ekranga o\'rnating, keyin shu yerda yoqing.' : 'Bu brauzer bildirishnomalarni qo\'llab-quvvatlamaydi.';
+      pbtn.textContent = 'Mavjud emas'; pbtn.disabled = true; return;
+    }
+    if (Notification.permission === 'denied') { pst.textContent = 'Bloklangan — brauzer/telefon sozlamalaridan TuronYuk uchun ruxsat bering.'; pbtn.textContent = 'Bloklangan'; pbtn.disabled = true; return; }
+    pst.textContent = on ? 'Yoqilgan — yangi taklif va javoblar haqida xabar olasiz.' : 'O\'chirilgan';
+    pbtn.disabled = false; pbtn.innerHTML = on ? 'O\'chirish' : `${icon('bell')} Yoqish`;
+    pbtn.className = on ? 'btn btn-ghost' : 'btn btn-dark';
+    ptest.classList.toggle('hidden', !on);
+  };
+  pbtn.onclick = async () => {
+    setBusy(pbtn, true);
+    try { if (await pushEnabled()) { await disablePush(); toast('Bildirishnomalar o\'chirildi'); } else { await enablePush(); toast('Bildirishnomalar yoqildi!'); } } catch (e) { toast(e.message, 'err'); }
+    setBusy(pbtn, false); refreshPush();
+  };
+  ptest.onclick = async () => { await api('/push/test', { method: 'POST' }); toast('Sinov xabari yuborildi'); };
+  refreshPush();
+  const ln = $('#loc-now'); if (ln) ln.onclick = async () => { setBusy(ln, true, 'GPS...'); await autoLocate(true); setBusy(ln, false); };
   $('#pf').onsubmit = async (e) => { e.preventDefault(); try { S.me = (await api('/me', { method: 'PUT', body: formData(e.target) })).user; toast('Profil yangilandi'); renderHeader(); } catch (er) { toast(er.message, 'err'); } };
   $('#pw').onsubmit = async (e) => { e.preventDefault(); try { await api('/me/password', { method: 'PUT', body: formData(e.target) }); toast('Parol yangilandi'); e.target.reset(); } catch (er) { toast(er.message, 'err'); } };
 }
@@ -1116,7 +1300,7 @@ function pageLogin(params) {
     e.preventDefault(); setBusy($('#lbtn'), true);
     try {
       S.me = (await api('/auth/login', { method: 'POST', body: formData(e.target) })).user;
-      toast(`Xush kelibsiz, ${S.me.name}!`); renderHeader(); refreshUnread();
+      toast(`Xush kelibsiz, ${S.me.name}!`); renderHeader(); refreshUnread(); syncPush(); autoLocate();
       go(params.get('next') || (S.me.role === 'admin' ? '/admin' : '/map'));
     } catch (er) { $('#lerr').textContent = er.message; $('#lerr').classList.remove('hidden'); setBusy($('#lbtn'), false); }
   };
@@ -1182,10 +1366,10 @@ async function adminDash() {
       ${card('users', 'ic-navy', t.users, 'Foydalanuvchilar', `+${t.users_week} shu haftada`)}${card('box', 'ic-amber', t.cargos, 'Jami yuklar', `${t.cargos_active} faol`)}
       ${card('truck', 'ic-teal', t.trucks, 'Jami moshinalar', `${t.trucks_active} faol`)}${card('okc', 'ic-rose', t.deals, 'Kelishuvlar', `${t.offers} ta taklifdan`)}
     </div>
-    <div class="stats" style="grid-template-columns:repeat(3,1fr);margin-bottom:22px">
+    <div class="stats stats-3" style="margin-bottom:22px">
       ${card('box', 'ic-amber', t.shippers, 'Yuk egalari')}${card('truck', 'ic-teal', t.carriers, 'Moshina egalari')}${card('block', 'ic-rose', t.blocked, 'Bloklanganlar')}
     </div>
-    <div class="grid" style="grid-template-columns:1.6fr 1fr;gap:18px;align-items:start">
+    <div class="grid admin-split">
       <div class="card card-pad"><div class="row" style="justify-content:space-between"><h3 style="margin:0">So'nggi 14 kun</h3>
         <div class="legend"><span><i style="background:#6366F1"></i>Foydalanuvchi</span><span><i style="background:var(--amber)"></i>Yuk</span><span><i style="background:var(--teal)"></i>Moshina</span></div></div>
         <div class="chart">${d.days.map((x) => `<div class="col"><div class="bars">
@@ -1343,10 +1527,15 @@ async function route() {
 (async function boot() {
   // /admin kabi oddiy yo'llarni hash'ga o'tkazamiz
   if (location.pathname !== '/' && !location.hash) { history.replaceState(null, '', '/#' + location.pathname + location.search); }
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch((e) => console.warn('SW:', e));
+    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.go) location.href = e.data.go; });
+  }
   try { S.me = (await api('/me')).user; } catch (e) { S.me = null; }
   renderFooter();
   window.addEventListener('hashchange', route);
   await route();
-  refreshUnread();
+  refreshUnread(); syncPush(); autoLocate();
   setInterval(refreshUnread, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refreshUnread(); autoLocate(); } });
 })();

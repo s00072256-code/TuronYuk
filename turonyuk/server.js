@@ -32,6 +32,17 @@ app.use('/api/admin', require('./routes/admin'));
 app.use('/api', require('./routes/api'));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Topilmadi' }));
 
+// Service worker doim yangi versiyada yuklanishi kerak
+app.get('/sw.js', (req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.set('Service-Worker-Allowed', '/');
+  res.sendFile(path.join(__dirname, 'public', 'sw.js'));
+});
+app.get('/manifest.webmanifest', (req, res) => {
+  res.type('application/manifest+json');
+  res.sendFile(path.join(__dirname, 'public', 'manifest.webmanifest'));
+});
+
 app.use('/vendor/leaflet', express.static(path.join(__dirname, 'node_modules/leaflet/dist'), { maxAge: '7d' }));
 app.use('/vendor/markercluster', express.static(path.join(__dirname, 'node_modules/leaflet.markercluster/dist'), { maxAge: '7d' }));
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h', index: false }));
@@ -47,5 +58,6 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 3000;
 init()
+  .then(() => require('./lib/push').init().catch((e) => console.error('Push sozlanmadi:', e.message)))
   .then(() => app.listen(PORT, () => console.log(`TuronYuk ishga tushdi: http://localhost:${PORT}`)))
   .catch((e) => { console.error('Bazaga ulanib bo\'lmadi:', e.message); process.exit(1); });
